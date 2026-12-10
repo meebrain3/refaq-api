@@ -180,3 +180,40 @@ After Google sends the browser back, the Worker redirects to `SIGNIN_REDIRECT` w
 (`#/auth?token=...&state=...`). The SPA has to read that token before its router mounts, because an unknown
 hash route is redirected to `/` and the fragment is lost. Store it (30-day session) and send it as
 `Authorization: Bearer <token>` on every `/api/me/*` call.
+
+## مساحة كل حساب / Per-account schema
+
+كل حساب ليه schema مستقل في Neon، واسمه بيبان صاحبه:
+
+```
+acct_<local part of the email>_<آخر ٨ أرقام من Google sub>     مثال: acct_meebrain3_10605279
+```
+
+- lowercase، حروف وأرقام وشرطة سفلية بس، وأقصى طول 24 حرف من الإيميل عشان يفضل جوّه حدود Postgres.
+- الربط بين الحساب والـ schema متسجل في D1 في `users.neon_schema`، ومفيش أي حساب بيقرا schema حساب تاني.
+- الـ schema بتتعمل أول مرة الحساب يدخل، في بلوك PL/pgSQL واحد (transaction واحد) وكل جواه `IF NOT EXISTS`،
+  فلو طلبين وصلوا في نفس اللحظة مش ممكن تسيب schema نصها متعمل. و`ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
+  بيطوّر أي schema قديمة في مكانها من غير ما يتعمل حساب جديد.
+
+الشكل اللي بيتخزن (مقروء لأي AI بعدين):
+
+| جدول | الأعمدة |
+| --- | --- |
+| `children` | `id`, `name`, `birth_year`, `age_years`, `stage`, `gender`, `notes`, `created_at`, `updated_at` |
+| `records` | `id`, `child_id`, `kind`, `body`, `tags[]`, `occurred_at`, `created_at` |
+| `ai_context` (view) | صف لكل طفل: بياناته + كل ملاحظاته كـ JSON مرتّب بالوقت |
+
+`stage` بيتحسب من سنة الميلاد على نفس تقسيم التطبيق (`0-2`, `3-5`, `6-8`, `9-11`, `12-14`, `15-18`)،
+و`kind` بيقول نوع الملاحظة (note / behavior / win / concern …)، و`occurred_at` وقت الحاجة نفسها مش وقت الكتابة.
+
+```
+GET /api/me/context        -> [{ child_id, name, birth_year, age_years, stage, gender, notes, records: [{kind, at, text, tags}] }]
+```
+
+Each account gets its own Neon schema named after the account, e.g. `acct_meebrain3_10605279` (email local part
+plus the last 8 digits of the Google sub, lowercased). The mapping lives in D1 (`users.neon_schema`). Provisioning
+runs as a single PL/pgSQL block of `IF NOT EXISTS` statements, so two simultaneous first requests cannot leave a
+half-built schema, and existing schemas upgrade in place with `ADD COLUMN IF NOT EXISTS`. Child data is stored
+structured rather than as free text: a `children` row carrying age and stage, `records` rows carrying a type, a
+timestamp and the text, and an `ai_context` view that returns one child with all their records as JSON, which
+`GET /api/me/context` exposes for a later AI call.
