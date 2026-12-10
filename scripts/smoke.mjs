@@ -45,22 +45,28 @@ const token = session('smoke-test-account');
 const auth = { authorization: `Bearer ${token}` };
 
 const me = await (await fetch(`${BASE}/api/me`, { headers: auth })).json();
-check('GET /api/me provisions Neon schema', /^u_/.test((me.account && me.account.neon_schema) || ''), me.account && me.account.neon_schema);
+check('GET /api/me provisions a recognisable Neon schema', /^acct_smoke_/.test((me.account && me.account.neon_schema) || ''), me.account && me.account.neon_schema);
 
 const child = await (await fetch(`${BASE}/api/me/children`, {
   method: 'POST', headers: { ...auth, 'content-type': 'application/json' },
   body: JSON.stringify({ name: 'طفل تجريبي', birth_year: 2021, notes: 'smoke test' }),
 })).json();
 check('POST /api/me/children writes to Neon', Boolean(child.child && child.child.id), child.child && child.child.id);
+check('child row carries age and stage', Boolean(child.child && child.child.age_years != null && child.child.stage), child.child && `${child.child.age_years}y, stage ${child.child.stage}`);
 
 const record = await (await fetch(`${BASE}/api/me/records`, {
   method: 'POST', headers: { ...auth, 'content-type': 'application/json' },
   body: JSON.stringify({ child_id: child.child && child.child.id, kind: 'note', body: 'نص تجريبي محفوظ في نيون' }),
 })).json();
 check('POST /api/me/records writes to Neon', Boolean(record.record && record.record.id), record.record && record.record.id);
+check('record row carries type, timestamp and text', Boolean(record.record && record.record.kind && record.record.occurred_at && record.record.body), record.record && `${record.record.kind} @ ${record.record.occurred_at}`);
 
 const records = await (await fetch(`${BASE}/api/me/records?child_id=${child.child && child.child.id}`, { headers: auth })).json();
 check('GET /api/me/records reads back from Neon', records.records && records.records.length >= 1, `${records.records && records.records.length} records`);
+
+const context = await (await fetch(`${BASE}/api/me/context`, { headers: auth })).json();
+const ctx = context.context && context.context[0];
+check('GET /api/me/context returns one AI-ready row per child', Boolean(ctx && Array.isArray(ctx.records) && ctx.records.length >= 1), ctx ? `${ctx.name}, stage ${ctx.stage}, ${ctx.records.length} records` : 'no context');
 
 const form = new FormData();
 form.append('file', new Blob([PNG], { type: 'image/png' }), 'smoke.png');
