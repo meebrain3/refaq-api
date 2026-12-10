@@ -1,0 +1,164 @@
+{
+ "id": "15-18",
+ "title": "من خمس عشرة إلى ثماني عشرة سنة",
+ "cases": 830,
+ "categoryCount": 22,
+ "readyCount": 0,
+ "routine": [],
+ "categories": [
+  {
+   "rank": 1,
+   "name": "الواجبات والمذاكرة",
+   "count": 433,
+   "pct": 52,
+   "card": null
+  },
+  {
+   "rank": 2,
+   "name": "الضغط والامتحانات",
+   "count": 116,
+   "pct": 14,
+   "card": null
+  },
+  {
+   "rank": 3,
+   "name": "الخوف والقلق",
+   "count": 74,
+   "pct": 9,
+   "card": null
+  },
+  {
+   "rank": 4,
+   "name": "المراهقة والبلوغ",
+   "count": 53,
+   "pct": 6,
+   "card": null
+  },
+  {
+   "rank": 5,
+   "name": "الصداقات والتنمر",
+   "count": 31,
+   "pct": 4,
+   "card": null
+  },
+  {
+   "rank": 6,
+   "name": "التربية الجنسية",
+   "count": 19,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 7,
+   "name": "الشاشات والموبايل",
+   "count": 17,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 8,
+   "name": "البكاء والمغص",
+   "count": 16,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 9,
+   "name": "النوم",
+   "count": 14,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 10,
+   "name": "الأكل والوزن",
+   "count": 10,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 11,
+   "name": "العناد ونوبات الغضب",
+   "count": 8,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 12,
+   "name": "الغيرة",
+   "count": 7,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 13,
+   "name": "تأخر الكلام والنطق",
+   "count": 6,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 14,
+   "name": "الضرب والعدوان",
+   "count": 5,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 15,
+   "name": "الكذب",
+   "count": 5,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 16,
+   "name": "قلة الاحترام والعلاقة",
+   "count": 5,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 17,
+   "name": "الخجل والانطواء",
+   "count": 4,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 18,
+   "name": "فرط الحركة والتشتت",
+   "count": 3,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 19,
+   "name": "التسنين",
+   "count": 1,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 20,
+   "name": "التوحد والتأخر النمائي",
+   "count": 1,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 21,
+   "name": "الاستقلال والمسؤولية",
+   "count": 1,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 22,
+   "name": "الحمام والتبول",
+   "count": 1,
+   "pct": 0,
+   "card": null
+  }
+ ]
+}
