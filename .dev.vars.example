@@ -1,0 +1,9 @@
+GOOGLE_CLIENT_ID=000000000000-xxxxxxxx.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=GOCSPX-xxxxxxxx
+SESSION_SECRET=change-me-32-bytes-min
+NEON_DATABASE_URL=postgresql://user:pass@ep-xxx.eu-central-1.aws.neon.tech/neondb?sslmode=require
+CLOUDINARY_CLOUD_NAME=your-cloud
+CLOUDINARY_API_KEY=000000000000000
+CLOUDINARY_API_SECRET=xxxxxxxx
+APP_ORIGINS=https://refaq.pages.dev,https://meebrain3.github.io,http://localhost:5173
+SIGNIN_REDIRECT=https://refaq.pages.dev/#/auth
