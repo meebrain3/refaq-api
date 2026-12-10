@@ -1,0 +1,155 @@
+# refaq-api — باك اند تطبيق رِفق / Refaq backend
+
+باك اند مستقل لتطبيق رِفق (واجهة الأطفال): المحتوى العام على Cloudflare D1، تسجيل الدخول بجوجل،
+بيانات كل حساب في سكيما خاصة به على Neon، والوسائط (فيديو/صور) على Cloudinary مع حفظ الرابط في D1.
+
+A standalone backend for the Refaq kids app: public content in Cloudflare D1, Google sign-in,
+one Neon schema per account for that child's own data, and media on Cloudinary whose URL is stored back in D1.
+
+- Live: https://refaq-api.meebrain3.workers.dev
+- Worker + D1 + Google + Neon + Cloudinary. لا خطوة بناء، ولا مكتبات. / No build step, no dependencies.
+
+---
+
+## العربية
+
+### إيه اللي بيحصل فين
+
+| الحاجة | المكان |
+| --- | --- |
+| المحتوى العام (المراحل والفئات والبطاقات) | Cloudflare D1 |
+| رابط كل صورة أو فيديو + بياناته | Cloudflare D1 (جدول `media`) |
+| بيانات الطفل ونصوصه | Neon، سكيما منفصلة لكل حساب (`u_<معرّف جوجل>`) |
+| الملفات نفسها | Cloudinary |
+| تسجيل الدخول | جوجل (ID token أو تحويل OAuth) |
+
+### التشغيل السريع
+
+```bash
+npm run seed      # يبني dist/seed.sql من content/*.json
+npm run deploy    # ينشئ D1، يطبق المخطط والبذرة، يرفع الـWorker، ويضع الأسرار
+npm run smoke     # اختبار شامل من 13 نقطة على النسخة المنشورة
+```
+
+المتغيرات المطلوبة قبل النشر (تُوضع كأسرار على الـWorker، ولا تُرفع للريبو أبدًا):
+
+```
+CF_API_TOKEN, CF_ACCOUNT_ID
+GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+SESSION_SECRET
+NEON_DATABASE_URL
+CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
+APP_ORIGINS, SIGNIN_REDIRECT
+```
+
+### أمثلة استدعاء
+
+```bash
+# المحتوى العام
+curl https://refaq-api.meebrain3.workers.dev/api/stages
+curl https://refaq-api.meebrain3.workers.dev/api/categories/1
+
+# تسجيل الدخول من الويب (تحويل): افتح الرابط في المتصفح
+#   https://refaq-api.meebrain3.workers.dev/auth/google
+# بيرجع للتطبيق ومعاه توكن الجلسة في العنوان:  #token=...
+
+# تسجيل الدخول من تطبيق فيه Google Identity Services
+curl -X POST https://refaq-api.meebrain3.workers.dev/api/auth/google \
+  -H 'content-type: application/json' \
+  -d '{"credential":"<google id_token>"}'
+
+# بيانات الحساب (أول استخدام بينشئ سكيما نيون تلقائيًا)
+curl https://refaq-api.meebrain3.workers.dev/api/me -H "authorization: Bearer $TOKEN"
+
+# إضافة طفل ثم ملاحظة
+curl -X POST https://refaq-api.meebrain3.workers.dev/api/me/children \
+  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"name":"سندس","birth_year":2021}'
+
+# رفع صورة أو فيديو (بيروح Cloudinary وبيرجع محفوظ في D1)
+curl -X POST https://refaq-api.meebrain3.workers.dev/api/media \
+  -H "authorization: Bearer $TOKEN" -F 'file=@photo.png' -F 'category_id=1'
+```
+
+### إزاي تضيف حاجة جديدة
+
+- **فئة أو بطاقة جديدة**: عدّل `content/stage-*.json` ثم `npm run seed && npm run deploy`.
+- **نقطة نهاية جديدة**: ضيف مسار في `route()` داخل `src/index.js`، واكتب الدالة تحته، وبعدين `npm run deploy`.
+- **جدول جديد لبيانات الطفل**: ضيفه في بلوك `provisionAccountSchema` (بيتنفذ مرة واحدة لكل حساب بشكل آمن).
+- **جدول جديد للمحتوى العام**: ضيفه في `schema/0001_init.sql` واعمل نشر.
+
+### الأمان
+
+- كل الأسرار على الـWorker كـ secrets، و`.dev.vars` مستثنى من git.
+- جلسة الحساب توكن موقّع HMAC-SHA256، صلاحيتها 30 يوم.
+- كل حساب معزول في سكيما نيون خاصة به، والاستعلامات مربوطة بمعرّف الحساب من التوكن.
+
+---
+
+## English
+
+### Where things live
+
+| What | Where |
+| --- | --- |
+| Public content (stages, categories, cards) | Cloudflare D1 |
+| Media URL and metadata | Cloudflare D1 (`media` table) |
+| Each child's own data (text) | Neon, one schema per account (`u_<google sub>`) |
+| The media files | Cloudinary |
+| Sign-in | Google (ID token or OAuth redirect) |
+
+### Endpoints
+
+| Method | Path | Auth | What it does |
+| --- | --- | --- | --- |
+| GET | `/health` | none | liveness + version |
+| GET | `/api/stages` | none | all stages with their categories, from D1 |
+| GET | `/api/stages/:id` | none | one stage |
+| GET | `/api/categories/:id` | none | one category plus its card and media |
+| POST | `/api/auth/google` | none | verify a Google ID token, upsert the account, provision its Neon schema, return a session |
+| GET | `/auth/google` | none | start the Google redirect flow |
+| GET | `/auth/google/callback` | none | finish it, then redirect to `SIGNIN_REDIRECT` with `#token=...` |
+| GET | `/api/me` | bearer | account row + counts from Neon |
+| GET/POST | `/api/me/children` | bearer | list / create children in that account's Neon schema |
+| GET/POST | `/api/me/records` | bearer | list / create text records |
+| POST | `/api/media` | bearer | multipart upload to Cloudinary, stores the URL in D1 |
+| POST | `/api/media/sign` | bearer | signed params for a direct browser upload |
+| GET | `/api/media/:id` | none | one media row |
+
+### Quick start
+
+```bash
+npm run seed      # build dist/seed.sql from content/*.json
+npm run deploy    # create D1, apply schema + seed, upload the Worker, set secrets
+npm run smoke     # 13 end-to-end checks against the deployed URL
+```
+
+`npm run deploy` needs `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+`SESSION_SECRET`, `NEON_DATABASE_URL`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`,
+`CLOUDINARY_API_SECRET`, `APP_ORIGINS`, `SIGNIN_REDIRECT` in the environment. With wrangler instead:
+`npx wrangler deploy` plus `npx wrangler secret put <NAME>` for each.
+
+### How the per-account schema is created
+
+`ensureAccount()` runs on every authenticated request. It inserts the `users` row with
+`INSERT OR IGNORE` (so concurrent first requests cannot duplicate it) and then runs one PL/pgSQL
+block in Neon that creates the schema, both tables and the index. Postgres runs that block as a
+single transaction, so a crash or a concurrent request cannot leave half a schema behind; every
+statement is `IF NOT EXISTS`, so repeats cost nothing.
+
+### Adding things
+
+- New category or card: edit `content/stage-*.json`, then `npm run seed && npm run deploy`.
+- New endpoint: add a branch in `route()` in `src/index.js`, add the function below it, redeploy.
+- New per-child table: add it inside `provisionAccountSchema` (runs once per account, safely).
+- New public table: add it to `schema/0001_init.sql` and deploy.
+
+### Security
+
+- Secrets live in Worker secrets; `.dev.vars` and `.env` are git-ignored.
+- Sessions are HMAC-SHA256 tokens valid for 30 days; the account id inside the token scopes every Neon query.
+- Media uploads are signed with the Cloudinary API secret on the Worker; the secret never reaches a client.
+
+### Licence
+
+MIT.
