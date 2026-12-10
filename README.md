@@ -1,9 +1,9 @@
-# refaq-api — باك اند تطبيق رِفق / Refaq backend
+# refaq-api — باك اند تطبيق براعم / Baraem backend
 
-باك اند مستقل لتطبيق رِفق (واجهة الأطفال): المحتوى العام على Cloudflare D1، تسجيل الدخول بجوجل،
+باك اند مستقل لتطبيق براعم (واجهة الأطفال): المحتوى العام على Cloudflare D1، تسجيل الدخول بجوجل،
 بيانات كل حساب في سكيما خاصة به على Neon، والوسائط (فيديو/صور) على Cloudinary مع حفظ الرابط في D1.
 
-A standalone backend for the Refaq kids app: public content in Cloudflare D1, Google sign-in,
+A standalone backend for the Baraem kids app: public content in Cloudflare D1, Google sign-in,
 one Neon schema per account for that child's own data, and media on Cloudinary whose URL is stored back in D1.
 
 - Live: https://refaq-api.meebrain3.workers.dev
