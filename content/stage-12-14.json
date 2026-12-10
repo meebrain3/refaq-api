@@ -1,0 +1,164 @@
+{
+ "id": "12-14",
+ "title": "من اثنتي عشرة إلى أربع عشرة سنة",
+ "cases": 335,
+ "categoryCount": 22,
+ "readyCount": 0,
+ "routine": [],
+ "categories": [
+  {
+   "rank": 1,
+   "name": "الواجبات والمذاكرة",
+   "count": 86,
+   "pct": 26,
+   "card": null
+  },
+  {
+   "rank": 2,
+   "name": "المراهقة والبلوغ",
+   "count": 66,
+   "pct": 20,
+   "card": null
+  },
+  {
+   "rank": 3,
+   "name": "الخوف والقلق",
+   "count": 55,
+   "pct": 16,
+   "card": null
+  },
+  {
+   "rank": 4,
+   "name": "النوم",
+   "count": 24,
+   "pct": 7,
+   "card": null
+  },
+  {
+   "rank": 5,
+   "name": "الصداقات والتنمر",
+   "count": 18,
+   "pct": 5,
+   "card": null
+  },
+  {
+   "rank": 6,
+   "name": "الأكل والوزن",
+   "count": 14,
+   "pct": 4,
+   "card": null
+  },
+  {
+   "rank": 7,
+   "name": "الشاشات والموبايل",
+   "count": 14,
+   "pct": 4,
+   "card": null
+  },
+  {
+   "rank": 8,
+   "name": "الحمام والتبول",
+   "count": 11,
+   "pct": 3,
+   "card": null
+  },
+  {
+   "rank": 9,
+   "name": "التربية الجنسية",
+   "count": 7,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 10,
+   "name": "البكاء والمغص",
+   "count": 7,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 11,
+   "name": "العناد ونوبات الغضب",
+   "count": 6,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 12,
+   "name": "العقاب من الأهل",
+   "count": 5,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 13,
+   "name": "الغيرة",
+   "count": 3,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 14,
+   "name": "السرقة",
+   "count": 3,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 15,
+   "name": "فرط الحركة والتشتت",
+   "count": 3,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 16,
+   "name": "الضغط والامتحانات",
+   "count": 3,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 17,
+   "name": "الخجل والانطواء",
+   "count": 3,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 18,
+   "name": "الضرب والعدوان",
+   "count": 3,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 19,
+   "name": "قلة الاحترام والعلاقة",
+   "count": 1,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 20,
+   "name": "الاستقلال والمسؤولية",
+   "count": 1,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 21,
+   "name": "الكذب",
+   "count": 1,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 22,
+   "name": "تأخر الكلام والنطق",
+   "count": 1,
+   "pct": 0,
+   "card": null
+  }
+ ]
+}
