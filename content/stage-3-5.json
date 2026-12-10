@@ -1,0 +1,171 @@
+{
+ "id": "3-5",
+ "title": "من ثلاث إلى خمس سنوات",
+ "cases": 3636,
+ "categoryCount": 23,
+ "readyCount": 0,
+ "routine": [],
+ "categories": [
+  {
+   "rank": 1,
+   "name": "الخوف والقلق",
+   "count": 593,
+   "pct": 16,
+   "card": null
+  },
+  {
+   "rank": 2,
+   "name": "الأكل والوزن",
+   "count": 425,
+   "pct": 12,
+   "card": null
+  },
+  {
+   "rank": 3,
+   "name": "الحمام والتبول",
+   "count": 417,
+   "pct": 11,
+   "card": null
+  },
+  {
+   "rank": 4,
+   "name": "الواجبات والمذاكرة",
+   "count": 385,
+   "pct": 11,
+   "card": null
+  },
+  {
+   "rank": 5,
+   "name": "النوم",
+   "count": 290,
+   "pct": 8,
+   "card": null
+  },
+  {
+   "rank": 6,
+   "name": "العناد ونوبات الغضب",
+   "count": 248,
+   "pct": 7,
+   "card": null
+  },
+  {
+   "rank": 7,
+   "name": "الضرب والعدوان",
+   "count": 234,
+   "pct": 6,
+   "card": null
+  },
+  {
+   "rank": 8,
+   "name": "البكاء والمغص",
+   "count": 226,
+   "pct": 6,
+   "card": null
+  },
+  {
+   "rank": 9,
+   "name": "الغيرة",
+   "count": 133,
+   "pct": 4,
+   "card": null
+  },
+  {
+   "rank": 10,
+   "name": "التسنين",
+   "count": 128,
+   "pct": 4,
+   "card": null
+  },
+  {
+   "rank": 11,
+   "name": "تأخر الكلام والنطق",
+   "count": 98,
+   "pct": 3,
+   "card": null
+  },
+  {
+   "rank": 12,
+   "name": "الصداقات والتنمر",
+   "count": 81,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 13,
+   "name": "الشاشات والموبايل",
+   "count": 79,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 14,
+   "name": "العقاب من الأهل",
+   "count": 60,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 15,
+   "name": "فرط الحركة والتشتت",
+   "count": 56,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 16,
+   "name": "الخجل والانطواء",
+   "count": 35,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 17,
+   "name": "التربية الجنسية",
+   "count": 35,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 18,
+   "name": "التوحد والتأخر النمائي",
+   "count": 34,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 19,
+   "name": "الاستقلال والمسؤولية",
+   "count": 26,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 20,
+   "name": "الكذب",
+   "count": 22,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 21,
+   "name": "قلة الاحترام والعلاقة",
+   "count": 17,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 22,
+   "name": "السرقة",
+   "count": 10,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 23,
+   "name": "الثقة بالنفس",
+   "count": 4,
+   "pct": 0,
+   "card": null
+  }
+ ]
+}
