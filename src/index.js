@@ -1,5 +1,5 @@
 /**
- * Refaq API — Cloudflare Worker
+ * Baraem API — Cloudflare Worker
  * Public content in D1, per-account child data in Neon (one schema per account),
  * media in Cloudinary, sign-in with Google.
  *
