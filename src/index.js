@@ -343,7 +343,11 @@ async function finishGoogleSignIn(env, url) {
   );
 
   const target = new URL(env.SIGNIN_REDIRECT || '/', url.origin);
-  target.hash = `token=${encodeURIComponent(session)}&state=${encodeURIComponent(state || '')}`;
+  const fragment = `token=${encodeURIComponent(session)}&state=${encodeURIComponent(state || '')}`;
+  // Keep any hash route the app already uses (e.g. #/auth) so the SPA can route
+  // after reading the token:  https://app/#/auth?token=...&state=...
+  const existingRoute = target.hash.replace(/^#/, '');
+  target.hash = existingRoute ? `${existingRoute}?${fragment}` : fragment;
   return new Response(null, { status: 302, headers: { location: target.toString() } });
 }
 
