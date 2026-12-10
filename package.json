@@ -1,0 +1,15 @@
+{
+  "name": "refaq-api",
+  "version": "1.0.0",
+  "private": false,
+  "description": "Backend for the Refaq kids app: Cloudflare Worker + D1 public content, Google sign-in, a Neon schema per account, Cloudinary media.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "seed": "node scripts/build-seed.mjs",
+    "deploy": "node scripts/build-seed.mjs && node scripts/deploy.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "dev": "npx wrangler dev"
+  },
+  "engines": { "node": ">=20" }
+}
