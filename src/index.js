@@ -93,6 +93,7 @@ async function route(request, env, url) {
   if (path === '/api/me/children' && method === 'POST') return createChild(request, env);
   if (path === '/api/me/records' && method === 'GET') return listRecords(request, env);
   if (path === '/api/me/records' && method === 'POST') return createRecord(request, env);
+  if (path === '/api/me/context' && method === 'GET') return readContext(request, env);
 
   // ---- media (Cloudinary + D1) ----
   if (path === '/api/media' && method === 'POST') return uploadMedia(request, env);
@@ -354,7 +355,7 @@ async function finishGoogleSignIn(env, url) {
 async function upsertUser(env, profile) {
   const now = new Date().toISOString();
   const existing = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(profile.sub).first();
-  const schema = existing ? existing.neon_schema : neonSchemaName(profile.sub);
+  const schema = existing ? existing.neon_schema : neonSchemaName(profile);
 
   if (!existing) {
     await env.DB.prepare(
@@ -394,9 +395,41 @@ async function getMe(request, env) {
 
 /* --------------------------------------------------------------- Neon */
 
-function neonSchemaName(sub) {
-  const safe = String(sub).replace(/[^a-zA-Z0-9_]/g, '');
-  return `u_${safe}`;
+// اسم الـ schema بيبان صاحبه: acct_<local-part>_<آخر ٨ أرقام من الـ sub>.
+// lowercase وبدون نقط أو @، وبيتقص لـ 24 حرف من الإيميل عشان يفضل في حدود Postgres.
+function neonSchemaName(profile) {
+  const sub = String((profile && profile.sub) || '').replace(/[^0-9a-zA-Z]/g, '');
+  const local =
+    String((profile && profile.email) || '')
+      .split('@')[0]
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 24) || 'account';
+  const suffix = sub.slice(-8) || '0';
+  return `acct_${local}_${suffix}`;
+}
+
+// المراحل هي نفس تقسيم التطبيق، بنشتقها من سنة الميلاد عشان السياق يبقى مفهوم لأي AI بعدين.
+const STAGES = [
+  [2, '0-2'],
+  [5, '3-5'],
+  [8, '6-8'],
+  [11, '9-11'],
+  [14, '12-14'],
+  [18, '15-18']
+];
+
+function stageForAge(age) {
+  if (age == null) return null;
+  for (const [max, stage] of STAGES) if (age <= max) return stage;
+  return '15-18';
+}
+
+function ageFromBirthYear(birthYear) {
+  if (!birthYear) return null;
+  const age = new Date().getUTCFullYear() - Number(birthYear);
+  return age >= 0 && age < 130 ? age : null;
 }
 
 async function neonQuery(env, query, params = []) {
@@ -431,19 +464,52 @@ BEGIN
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     name text NOT NULL,
     birth_year int,
+    age_years int,
+    stage text,
     gender text,
     notes text,
-    created_at timestamptz NOT NULL DEFAULT now()
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE "${schema}".children ADD COLUMN IF NOT EXISTS age_years int;
+  ALTER TABLE "${schema}".children ADD COLUMN IF NOT EXISTS stage text;
+  ALTER TABLE "${schema}".children ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
   CREATE TABLE IF NOT EXISTS "${schema}".records (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     child_id uuid REFERENCES "${schema}".children(id) ON DELETE CASCADE,
     kind text NOT NULL,
     body text NOT NULL,
+    tags text[] NOT NULL DEFAULT '{}',
+    occurred_at timestamptz NOT NULL DEFAULT now(),
     created_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE "${schema}".records ADD COLUMN IF NOT EXISTS tags text[] NOT NULL DEFAULT '{}';
+  ALTER TABLE "${schema}".records ADD COLUMN IF NOT EXISTS occurred_at timestamptz NOT NULL DEFAULT now();
+
   CREATE INDEX IF NOT EXISTS "${schema}_records_child_idx"
-    ON "${schema}".records (child_id, created_at DESC);
+    ON "${schema}".records (child_id, occurred_at DESC);
+
+  -- سياق جاهز للقراءة: طفل واحد وكل ملاحظاته في صف واحد، بشكل يقرأه أي AI بعدين.
+  CREATE OR REPLACE VIEW "${schema}".ai_context AS
+  SELECT
+    c.id AS child_id,
+    c.name,
+    c.birth_year,
+    c.age_years,
+    c.stage,
+    c.gender,
+    c.notes,
+    COALESCE(
+      jsonb_agg(
+        jsonb_build_object('kind', r.kind, 'at', r.occurred_at, 'text', r.body, 'tags', r.tags)
+        ORDER BY r.occurred_at
+      ) FILTER (WHERE r.id IS NOT NULL),
+      '[]'::jsonb
+    ) AS records
+  FROM "${schema}".children c
+  LEFT JOIN "${schema}".records r ON r.child_id = c.id
+  GROUP BY c.id;
 END
 $refaq$;`;
   await neonQuery(env, ddl);
@@ -471,7 +537,7 @@ async function ensureAccount(env, session) {
         session.email || '',
         session.name || '',
         session.picture || '',
-        neonSchemaName(session.sub),
+        neonSchemaName(session),
         now,
         now
       )
@@ -494,7 +560,7 @@ async function listChildren(request, env) {
   const schema = account.neon_schema;
   const rows = await neonQuery(
     env,
-    `SELECT id, name, birth_year, gender, notes, created_at FROM "${schema}".children ORDER BY created_at`
+    `SELECT id, name, birth_year, age_years, stage, gender, notes, created_at, updated_at FROM "${schema}".children ORDER BY created_at`
   );
   return json({ schema, children: rows.rows });
 }
@@ -505,12 +571,15 @@ async function createChild(request, env) {
   const schema = account.neon_schema;
   const body = await readJson(request);
   if (!body.name) throw new HttpError(400, 'name_required');
+  const birthYear = body.birth_year ? Number(body.birth_year) : null;
+  const age = body.age_years != null ? Number(body.age_years) : ageFromBirthYear(birthYear);
+  const stage = body.stage || stageForAge(age);
   const rows = await neonQuery(
     env,
-    `INSERT INTO "${schema}".children (name, birth_year, gender, notes)
-     VALUES ($1, $2, $3, $4)
-     RETURNING id, name, birth_year, gender, notes, created_at`,
-    [body.name, body.birth_year || null, body.gender || null, body.notes || null]
+    `INSERT INTO "${schema}".children (name, birth_year, age_years, stage, gender, notes)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id, name, birth_year, age_years, stage, gender, notes, created_at, updated_at`,
+    [body.name, birthYear, age, stage, body.gender || null, body.notes || null]
   );
   return json({ schema, child: rows.rows[0] }, 201);
 }
@@ -523,12 +592,12 @@ async function listRecords(request, env) {
   const rows = childId
     ? await neonQuery(
         env,
-        `SELECT id, child_id, kind, body, created_at FROM "${schema}".records WHERE child_id = $1 ORDER BY created_at DESC LIMIT 200`,
+        `SELECT id, child_id, kind, body, tags, occurred_at, created_at FROM "${schema}".records WHERE child_id = $1 ORDER BY occurred_at DESC LIMIT 200`,
         [childId]
       )
     : await neonQuery(
         env,
-        `SELECT id, child_id, kind, body, created_at FROM "${schema}".records ORDER BY created_at DESC LIMIT 200`
+        `SELECT id, child_id, kind, body, tags, occurred_at, created_at FROM "${schema}".records ORDER BY occurred_at DESC LIMIT 200`
       );
   return json({ schema, records: rows.rows });
 }
@@ -539,13 +608,27 @@ async function createRecord(request, env) {
   const schema = account.neon_schema;
   const body = await readJson(request);
   if (!body.body) throw new HttpError(400, 'body_required');
+  const tags = Array.isArray(body.tags) ? body.tags.map(String) : [];
   const rows = await neonQuery(
     env,
-    `INSERT INTO "${schema}".records (child_id, kind, body) VALUES ($1, $2, $3)
-     RETURNING id, child_id, kind, body, created_at`,
-    [body.child_id || null, body.kind || 'note', body.body]
+    `INSERT INTO "${schema}".records (child_id, kind, body, tags, occurred_at)
+     VALUES ($1, $2, $3, $4::text[], COALESCE($5::timestamptz, now()))
+     RETURNING id, child_id, kind, body, tags, occurred_at, created_at`,
+    [body.child_id || null, body.kind || 'note', body.body, tags, body.occurred_at || null]
   );
   return json({ schema, record: rows.rows[0] }, 201);
+}
+
+// سياق جاهز لأي AI بعدين: صف لكل طفل، فيه العمر والمرحلة وكل الملاحظات كـ JSON.
+async function readContext(request, env) {
+  const session = await readSession(request, env);
+  const account = await ensureAccount(env, session);
+  const schema = account.neon_schema;
+  const childId = new URL(request.url).searchParams.get('child_id');
+  const rows = childId
+    ? await neonQuery(env, `SELECT * FROM "${schema}".ai_context WHERE child_id = $1`, [childId])
+    : await neonQuery(env, `SELECT * FROM "${schema}".ai_context ORDER BY name`);
+  return json({ schema, context: rows.rows });
 }
 
 /* --------------------------------------------------------- Cloudinary */
