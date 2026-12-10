@@ -217,3 +217,25 @@ half-built schema, and existing schemas upgrade in place with `ADD COLUMN IF NOT
 structured rather than as free text: a `children` row carrying age and stage, `records` rows carrying a type, a
 timestamp and the text, and an `ai_context` view that returns one child with all their records as JSON, which
 `GET /api/me/context` exposes for a later AI call.
+
+## لوحة الإدارة / Admin API
+
+كل مسارات `/api/admin/*` بتحتاج جلسة (`Authorization: Bearer <session>`) لحساب الـ Google sub بتاعه موجود في
+جدول `admins` في D1. اللي مش في الجدول بياخد 403 `not_an_admin`، ومفيش أي بيانات بتوصل له.
+
+| Method | Path | Note |
+| --- | --- | --- |
+| GET | `/api/admin/me` | هل الحساب أدمن |
+| GET | `/api/admin/overview` | المراحل والفئات والإجماليات |
+| GET/POST | `/api/admin/categories` | قراءة/إضافة فئة |
+| GET/PATCH/DELETE | `/api/admin/categories/:id` | تعديل النصوص والميديا أو حذف الفئة |
+| GET | `/api/admin/accounts` | الحسابات + عدّادات أطفال/ملاحظات بس (مفيش محتوى) |
+| GET | `/api/cards/:stageId/:name` | البطاقة العامة اللي التطبيق بيقراها من D1 |
+| POST | `/api/media` | رفع ميديا (multipart + `category_id`) |
+
+`PATCH` بياخد `card_normal`, `card_say`, `card_avoid`, `media_id`, `name`, `rank`, `cases`, `pct`. القيمة الفاضية
+بترجّع العمود NULL، فالفئة ترجع "من غير بطاقة" زي ما كانت بدل ما تبقى بطاقة بنص فاضي.
+
+Admin routes require a session whose Google sub is listed in the D1 `admins` table; everyone else gets
+`403 not_an_admin`. The panel edits public content only. `GET /api/cards/:stageId/:name` is the public read the
+app uses, so an edit in the panel shows up in the app immediately.
