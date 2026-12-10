@@ -1,129 +1,107 @@
 {
- "id": "0-2",
- "title": "من الولادة إلى سنتين",
- "cases": 5828,
- "categoryCount": 17,
- "readyCount": 0,
- "routine": [],
+ "stage_id": "0-2",
  "categories": [
   {
-   "rank": 1,
    "name": "الأكل والوزن",
-   "count": 1558,
-   "pct": 27,
-   "card": null
+   "rank": 1,
+   "count": 1570,
+   "pct": 27
   },
   {
-   "rank": 2,
    "name": "الخوف والقلق",
+   "rank": 2,
    "count": 956,
-   "pct": 16,
-   "card": null
+   "pct": 17
   },
   {
-   "rank": 3,
    "name": "النوم",
-   "count": 761,
-   "pct": 13,
-   "card": null
+   "rank": 3,
+   "count": 769,
+   "pct": 13
   },
   {
-   "rank": 4,
    "name": "البكاء والمغص",
-   "count": 576,
-   "pct": 10,
-   "card": null
+   "rank": 4,
+   "count": 578,
+   "pct": 10
   },
   {
-   "rank": 5,
    "name": "الحمام والتبول",
-   "count": 499,
-   "pct": 9,
-   "card": null
+   "rank": 5,
+   "count": 501,
+   "pct": 9
   },
   {
-   "rank": 6,
    "name": "التسنين",
+   "rank": 6,
    "count": 440,
-   "pct": 8,
-   "card": null
+   "pct": 8
   },
   {
-   "rank": 7,
    "name": "الضرب والعدوان",
+   "rank": 7,
    "count": 231,
-   "pct": 4,
-   "card": null
+   "pct": 4
   },
   {
-   "rank": 8,
    "name": "العناد ونوبات الغضب",
+   "rank": 8,
    "count": 212,
-   "pct": 4,
-   "card": null
+   "pct": 4
   },
   {
-   "rank": 9,
    "name": "الغيرة",
+   "rank": 9,
    "count": 151,
-   "pct": 3,
-   "card": null
+   "pct": 3
   },
   {
-   "rank": 10,
    "name": "تأخر الكلام والنطق",
+   "rank": 10,
    "count": 114,
-   "pct": 2,
-   "card": null
+   "pct": 2
   },
   {
-   "rank": 11,
    "name": "الشاشات والموبايل",
-   "count": 91,
-   "pct": 2,
-   "card": null
+   "rank": 11,
+   "count": 95,
+   "pct": 2
   },
   {
-   "rank": 12,
-   "name": "الصداقات والتنمر",
-   "count": 85,
-   "pct": 1,
-   "card": null
-  },
-  {
-   "rank": 13,
    "name": "العقاب من الأهل",
+   "rank": 12,
    "count": 52,
-   "pct": 1,
-   "card": null
+   "pct": 1
   },
   {
-   "rank": 14,
    "name": "الاستقلال والمسؤولية",
-   "count": 39,
-   "pct": 1,
-   "card": null
+   "rank": 13,
+   "count": 40,
+   "pct": 1
   },
   {
-   "rank": 15,
    "name": "التوحد والتأخر النمائي",
+   "rank": 14,
    "count": 33,
-   "pct": 1,
-   "card": null
+   "pct": 1
   },
   {
-   "rank": 16,
    "name": "الخجل والانطواء",
+   "rank": 15,
    "count": 17,
-   "pct": 0,
-   "card": null
+   "pct": 0
   },
   {
-   "rank": 17,
+   "name": "الصداقات والتنمر",
+   "rank": 16,
+   "count": 15,
+   "pct": 0
+  },
+  {
    "name": "الكذب",
+   "rank": 17,
    "count": 13,
-   "pct": 0,
-   "card": null
+   "pct": 0
   }
  ]
 }
