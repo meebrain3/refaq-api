@@ -1,0 +1,129 @@
+{
+ "id": "0-2",
+ "title": "من الولادة إلى سنتين",
+ "cases": 5828,
+ "categoryCount": 17,
+ "readyCount": 0,
+ "routine": [],
+ "categories": [
+  {
+   "rank": 1,
+   "name": "الأكل والوزن",
+   "count": 1558,
+   "pct": 27,
+   "card": null
+  },
+  {
+   "rank": 2,
+   "name": "الخوف والقلق",
+   "count": 956,
+   "pct": 16,
+   "card": null
+  },
+  {
+   "rank": 3,
+   "name": "النوم",
+   "count": 761,
+   "pct": 13,
+   "card": null
+  },
+  {
+   "rank": 4,
+   "name": "البكاء والمغص",
+   "count": 576,
+   "pct": 10,
+   "card": null
+  },
+  {
+   "rank": 5,
+   "name": "الحمام والتبول",
+   "count": 499,
+   "pct": 9,
+   "card": null
+  },
+  {
+   "rank": 6,
+   "name": "التسنين",
+   "count": 440,
+   "pct": 8,
+   "card": null
+  },
+  {
+   "rank": 7,
+   "name": "الضرب والعدوان",
+   "count": 231,
+   "pct": 4,
+   "card": null
+  },
+  {
+   "rank": 8,
+   "name": "العناد ونوبات الغضب",
+   "count": 212,
+   "pct": 4,
+   "card": null
+  },
+  {
+   "rank": 9,
+   "name": "الغيرة",
+   "count": 151,
+   "pct": 3,
+   "card": null
+  },
+  {
+   "rank": 10,
+   "name": "تأخر الكلام والنطق",
+   "count": 114,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 11,
+   "name": "الشاشات والموبايل",
+   "count": 91,
+   "pct": 2,
+   "card": null
+  },
+  {
+   "rank": 12,
+   "name": "الصداقات والتنمر",
+   "count": 85,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 13,
+   "name": "العقاب من الأهل",
+   "count": 52,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 14,
+   "name": "الاستقلال والمسؤولية",
+   "count": 39,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 15,
+   "name": "التوحد والتأخر النمائي",
+   "count": 33,
+   "pct": 1,
+   "card": null
+  },
+  {
+   "rank": 16,
+   "name": "الخجل والانطواء",
+   "count": 17,
+   "pct": 0,
+   "card": null
+  },
+  {
+   "rank": 17,
+   "name": "الكذب",
+   "count": 13,
+   "pct": 0,
+   "card": null
+  }
+ ]
+}
