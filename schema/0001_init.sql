@@ -1,4 +1,4 @@
--- Refaq API - D1 schema (public content + accounts + media index)
+-- Baraem API - D1 schema (public content + accounts + media index)
 CREATE TABLE IF NOT EXISTS stages (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
