@@ -52,3 +52,11 @@ CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+
+-- لوحة الإدارة: بس الـ Google subs المسموح لها تدخل
+CREATE TABLE IF NOT EXISTS admins (
+  sub TEXT PRIMARY KEY,
+  email TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
