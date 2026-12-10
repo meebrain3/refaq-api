@@ -51,7 +51,7 @@ curl https://refaq-api.meebrain3.workers.dev/api/categories/1
 
 # تسجيل الدخول من الويب (تحويل): افتح الرابط في المتصفح
 #   https://refaq-api.meebrain3.workers.dev/auth/google
-# بيرجع للتطبيق ومعاه توكن الجلسة في العنوان:  #token=...
+# بيرجع للتطبيق ومعاه توكن الجلسة في العنوان:  #/auth?token=...
 
 # تسجيل الدخول من تطبيق فيه Google Identity Services
 curl -X POST https://refaq-api.meebrain3.workers.dev/api/auth/google \
@@ -108,7 +108,7 @@ curl -X POST https://refaq-api.meebrain3.workers.dev/api/media \
 | GET | `/api/categories/:id` | none | one category plus its card and media |
 | POST | `/api/auth/google` | none | verify a Google ID token, upsert the account, provision its Neon schema, return a session |
 | GET | `/auth/google` | none | start the Google redirect flow |
-| GET | `/auth/google/callback` | none | finish it, then redirect to `SIGNIN_REDIRECT` with `#token=...` |
+| GET | `/auth/google/callback` | none | finish it, then redirect to `SIGNIN_REDIRECT` with `?token=...` appended to its hash route, e.g. `#/auth?token=...` |
 | GET | `/api/me` | bearer | account row + counts from Neon |
 | GET/POST | `/api/me/children` | bearer | list / create children in that account's Neon schema |
 | GET/POST | `/api/me/records` | bearer | list / create text records |
@@ -153,3 +153,30 @@ statement is `IF NOT EXISTS`, so repeats cost nothing.
 ### Licence
 
 MIT.
+
+## ربط الواجهة / Frontend integration
+
+بعد ما جوجل ترجع للـ Worker، بيرجع المتصفح على `SIGNIN_REDIRECT` ومعاه التوكن في الهاش:
+
+```
+https://refaq.pages.dev/#/auth?token=<session>&state=<state>
+```
+
+الواجهة لازم تلتقط التوكن قبل ما الـ router يشتغل، لأن أي route مش معروف بيروح على `/` والتوكن بيضيع:
+
+```jsx
+// main.jsx — before <HashRouter> mounts
+const q = new URLSearchParams(location.hash.split('?')[1] || '');
+const token = q.get('token');
+if (token) {
+  localStorage.setItem('refaq_token', token);        // 30-day session
+  history.replaceState(null, '', '#/auth');
+}
+```
+
+بعد كده كل طلب للـ API: `Authorization: Bearer <refaq_token>`.
+
+After Google sends the browser back, the Worker redirects to `SIGNIN_REDIRECT` with the session in the hash
+(`#/auth?token=...&state=...`). The SPA has to read that token before its router mounts, because an unknown
+hash route is redirected to `/` and the fragment is lost. Store it (30-day session) and send it as
+`Authorization: Bearer <token>` on every `/api/me/*` call.
