@@ -4,43 +4,43 @@
   {
    "id": "0-2",
    "title": "من الولادة إلى سنتين",
-   "cases": 5828,
+   "cases": 5787,
    "categoryCount": 17,
    "readyCount": 0
   },
   {
    "id": "3-5",
    "title": "من ثلاث إلى خمس سنوات",
-   "cases": 3636,
-   "categoryCount": 23,
+   "cases": 3327,
+   "categoryCount": 21,
    "readyCount": 0
   },
   {
    "id": "6-8",
    "title": "من ست إلى ثمان سنوات",
-   "cases": 1114,
-   "categoryCount": 24,
+   "cases": 1001,
+   "categoryCount": 22,
    "readyCount": 0
   },
   {
    "id": "9-11",
    "title": "من تسع إلى إحدى عشرة سنة",
-   "cases": 624,
-   "categoryCount": 25,
+   "cases": 581,
+   "categoryCount": 23,
    "readyCount": 0
   },
   {
    "id": "12-14",
    "title": "من اثنتي عشرة إلى أربع عشرة سنة",
-   "cases": 335,
-   "categoryCount": 22,
+   "cases": 324,
+   "categoryCount": 21,
    "readyCount": 0
   },
   {
    "id": "15-18",
    "title": "من خمس عشرة إلى ثماني عشرة سنة",
-   "cases": 830,
-   "categoryCount": 22,
+   "cases": 803,
+   "categoryCount": 20,
    "readyCount": 0
   }
  ],
