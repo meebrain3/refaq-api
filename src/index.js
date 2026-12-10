@@ -1,0 +1,673 @@
+/**
+ * Refaq API — Cloudflare Worker
+ * Public content in D1, per-account child data in Neon (one schema per account),
+ * media in Cloudinary, sign-in with Google.
+ *
+ * No dependencies, no build step. Deploy with `node scripts/deploy.mjs`.
+ */
+
+const VERSION = '1.0.0';
+
+export default {
+  async fetch(request, env) {
+    return handle(request, env);
+  },
+};
+
+class HttpError extends Error {
+  constructor(status, code, detail) {
+    super(code);
+    this.status = status;
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data, null, 2), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+  });
+}
+
+function corsHeaders(request, env) {
+  const origin = request.headers.get('origin') || '';
+  const allowed = String(env.APP_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const headers = {
+    'access-control-allow-methods': 'GET,POST,OPTIONS',
+    'access-control-allow-headers': 'content-type,authorization',
+    'access-control-max-age': '86400',
+    vary: 'origin',
+  };
+  if (origin && (allowed.includes('*') || allowed.includes(origin))) {
+    headers['access-control-allow-origin'] = origin;
+  }
+  return headers;
+}
+
+async function handle(request, env) {
+  const url = new URL(request.url);
+  const cors = corsHeaders(request, env);
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+
+  let response;
+  try {
+    response = await route(request, env, url);
+  } catch (err) {
+    const known = err instanceof HttpError;
+    const body = { error: known ? err.code : 'internal_error' };
+    const detail = known ? err.detail : String((err && err.message) || err);
+    if (detail) body.detail = detail;
+    response = json(body, known ? err.status : 500);
+  }
+  const out = new Response(response.body, response);
+  for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);
+  return out;
+}
+
+async function route(request, env, url) {
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const method = request.method;
+  let m;
+
+  if (path === '/' || path === '/health') {
+    return json({ ok: true, service: 'refaq-api', version: VERSION, time: new Date().toISOString() });
+  }
+
+  // ---- public content (D1) ----
+  if (path === '/api/stages' && method === 'GET') return listStages(env);
+  if ((m = path.match(/^\/api\/stages\/([^/]+)$/)) && method === 'GET') return getStage(env, decodeURIComponent(m[1]));
+  if ((m = path.match(/^\/api\/categories\/(\d+)$/)) && method === 'GET') return getCategory(env, Number(m[1]));
+
+  // ---- auth ----
+  if (path === '/api/auth/google' && method === 'POST') return signInWithIdToken(request, env);
+  if (path === '/auth/google' && method === 'GET') return startGoogleSignIn(env, url);
+  if (path === '/auth/google/callback' && method === 'GET') return finishGoogleSignIn(env, url);
+
+  // ---- per-account data (Neon) ----
+  if (path === '/api/me' && method === 'GET') return getMe(request, env);
+  if (path === '/api/me/children' && method === 'GET') return listChildren(request, env);
+  if (path === '/api/me/children' && method === 'POST') return createChild(request, env);
+  if (path === '/api/me/records' && method === 'GET') return listRecords(request, env);
+  if (path === '/api/me/records' && method === 'POST') return createRecord(request, env);
+
+  // ---- media (Cloudinary + D1) ----
+  if (path === '/api/media' && method === 'POST') return uploadMedia(request, env);
+  if (path === '/api/media/sign' && method === 'POST') return signUpload(request, env);
+  if ((m = path.match(/^\/api\/media\/(\d+)$/)) && method === 'GET') return getMedia(env, Number(m[1]));
+
+  throw new HttpError(404, 'not_found');
+}
+
+/* ------------------------------------------------------------------ D1 */
+
+async function listStages(env) {
+  const stages = await env.DB.prepare(
+    'SELECT id, title, sort, cases, category_count FROM stages ORDER BY sort'
+  ).all();
+  const cats = await env.DB.prepare(
+    'SELECT id, stage_id, name, rank, cases, pct, card_normal IS NOT NULL AS ready FROM categories ORDER BY stage_id, rank'
+  ).all();
+  const byStage = new Map();
+  for (const c of cats.results || []) {
+    if (!byStage.has(c.stage_id)) byStage.set(c.stage_id, []);
+    byStage.get(c.stage_id).push(c);
+  }
+  return json({
+    source: 'D1',
+    stages: (stages.results || []).map((s) => ({
+      id: s.id,
+      title: s.title,
+      cases: s.cases,
+      categoryCount: s.category_count,
+      categories: byStage.get(s.id) || [],
+    })),
+  });
+}
+
+async function getStage(env, id) {
+  const stage = await env.DB.prepare('SELECT id, title, sort, cases, category_count FROM stages WHERE id = ?')
+    .bind(id)
+    .first();
+  if (!stage) throw new HttpError(404, 'stage_not_found');
+  const cats = await env.DB.prepare(
+    'SELECT id, name, rank, cases, pct FROM categories WHERE stage_id = ? ORDER BY rank'
+  )
+    .bind(id)
+    .all();
+  return json({ stage: { ...stage, categories: cats.results || [] } });
+}
+
+async function getCategory(env, id) {
+  const cat = await env.DB.prepare(
+    `SELECT c.id, c.stage_id, c.name, c.rank, c.cases, c.pct, c.card_normal, c.card_say, c.card_avoid, c.media_id,
+            m.secure_url AS media_url, m.resource_type AS media_type
+     FROM categories c LEFT JOIN media m ON m.id = c.media_id WHERE c.id = ?`
+  )
+    .bind(id)
+    .first();
+  if (!cat) throw new HttpError(404, 'category_not_found');
+  const hasCard = Boolean(cat.card_normal || cat.media_url);
+  const card = hasCard
+    ? {
+        normal: cat.card_normal || null,
+        say: safeParse(cat.card_say, []),
+        avoid: safeParse(cat.card_avoid, []),
+        mediaUrl: cat.media_url || null,
+        mediaType: cat.media_type || null,
+      }
+    : null;
+  return json({
+    category: {
+      id: cat.id,
+      stageId: cat.stage_id,
+      name: cat.name,
+      rank: cat.rank,
+      cases: cat.cases,
+      pct: cat.pct,
+    },
+    card,
+  });
+}
+
+function safeParse(value, fallback) {
+  if (!value) return fallback;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+}
+
+/* ---------------------------------------------------------------- auth */
+
+let jwksCache = { at: 0, keys: null };
+
+async function googleKeys() {
+  if (jwksCache.keys && Date.now() - jwksCache.at < 60 * 60 * 1000) return jwksCache.keys;
+  const res = await fetch('https://www.googleapis.com/oauth2/v3/certs');
+  if (!res.ok) throw new HttpError(502, 'google_keys_unavailable');
+  const body = await res.json();
+  jwksCache = { at: Date.now(), keys: body.keys || [] };
+  return jwksCache.keys;
+}
+
+function b64urlToBytes(input) {
+  const pad = input.length % 4 === 0 ? '' : '='.repeat(4 - (input.length % 4));
+  const b64 = (input + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function bytesToB64url(bytes) {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function verifyGoogleIdToken(idToken, env) {
+  if (!idToken || idToken.split('.').length !== 3) throw new HttpError(401, 'missing_id_token');
+  const [rawHeader, rawPayload, rawSig] = idToken.split('.');
+  const header = JSON.parse(new TextDecoder().decode(b64urlToBytes(rawHeader)));
+  const payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(rawPayload)));
+
+  const keys = await googleKeys();
+  const jwk = keys.find((k) => k.kid === header.kid) || keys[0];
+  if (!jwk) throw new HttpError(401, 'no_google_key');
+
+  const key = await crypto.subtle.importKey(
+    'jwk',
+    jwk,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['verify']
+  );
+  const valid = await crypto.subtle.verify(
+    'RSASSA-PKCS1-v1_5',
+    key,
+    b64urlToBytes(rawSig),
+    new TextEncoder().encode(`${rawHeader}.${rawPayload}`)
+  );
+  if (!valid) throw new HttpError(401, 'bad_signature');
+
+  const now = Math.floor(Date.now() / 1000);
+  if (!payload.exp || payload.exp < now) throw new HttpError(401, 'id_token_expired');
+  if (payload.aud !== env.GOOGLE_CLIENT_ID) throw new HttpError(401, 'wrong_audience');
+  if (payload.iss !== 'accounts.google.com' && payload.iss !== 'https://accounts.google.com') {
+    throw new HttpError(401, 'wrong_issuer');
+  }
+  if (!payload.sub) throw new HttpError(401, 'missing_subject');
+  return payload;
+}
+
+async function hmacKey(env) {
+  if (!env.SESSION_SECRET) throw new HttpError(500, 'missing_session_secret');
+  return crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(env.SESSION_SECRET),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify']
+  );
+}
+
+async function signSession(payload, env) {
+  const header = bytesToB64url(new TextEncoder().encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+  const body = bytesToB64url(new TextEncoder().encode(JSON.stringify(payload)));
+  const key = await hmacKey(env);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${header}.${body}`));
+  return `${header}.${body}.${bytesToB64url(new Uint8Array(sig))}`;
+}
+
+async function readSession(request, env) {
+  const auth = request.headers.get('authorization') || '';
+  const token = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  if (!token) throw new HttpError(401, 'missing_session');
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new HttpError(401, 'bad_session');
+  const key = await hmacKey(env);
+  const ok = await crypto.subtle.verify(
+    'HMAC',
+    key,
+    b64urlToBytes(parts[2]),
+    new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
+  );
+  if (!ok) throw new HttpError(401, 'bad_session_signature');
+  const payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[1])));
+  if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) throw new HttpError(401, 'session_expired');
+  return payload;
+}
+
+async function signInWithIdToken(request, env) {
+  const body = await readJson(request);
+  const profile = await verifyGoogleIdToken(body.credential || body.id_token, env);
+  const account = await upsertUser(env, profile);
+  const token = await signSession(
+    { sub: account.id, email: account.email, exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30 },
+    env
+  );
+  return json({ token, expiresIn: 60 * 60 * 24 * 30, account, neonSchema: account.neon_schema });
+}
+
+async function startGoogleSignIn(env, url) {
+  const redirectUri = `${url.origin}/auth/google/callback`;
+  const state = crypto.randomUUID();
+  const params = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    prompt: 'select_account',
+    access_type: 'online',
+  });
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+      'set-cookie': `refaq_state=${state}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+    },
+  });
+}
+
+async function finishGoogleSignIn(env, url) {
+  const code = url.searchParams.get('code');
+  const state = url.searchParams.get('state');
+  if (!code) throw new HttpError(400, 'missing_code', url.searchParams.get('error') || undefined);
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      code,
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+      redirect_uri: `${url.origin}/auth/google/callback`,
+      grant_type: 'authorization_code',
+    }),
+  });
+  const tokens = await tokenRes.json();
+  if (!tokenRes.ok || !tokens.id_token) {
+    throw new HttpError(401, 'google_code_exchange_failed', JSON.stringify(tokens).slice(0, 300));
+  }
+  const profile = await verifyGoogleIdToken(tokens.id_token, env);
+  const account = await upsertUser(env, profile);
+  const session = await signSession(
+    { sub: account.id, email: account.email, exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30 },
+    env
+  );
+
+  const target = new URL(env.SIGNIN_REDIRECT || '/', url.origin);
+  target.hash = `token=${encodeURIComponent(session)}&state=${encodeURIComponent(state || '')}`;
+  return new Response(null, { status: 302, headers: { location: target.toString() } });
+}
+
+async function upsertUser(env, profile) {
+  const now = new Date().toISOString();
+  const existing = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(profile.sub).first();
+  const schema = existing ? existing.neon_schema : neonSchemaName(profile.sub);
+
+  if (!existing) {
+    await env.DB.prepare(
+      'INSERT INTO users (id, email, name, picture, neon_schema, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+      .bind(profile.sub, profile.email || '', profile.name || '', profile.picture || '', schema, now, now)
+      .run();
+  } else {
+    await env.DB.prepare('UPDATE users SET email = ?, name = ?, picture = ?, last_login_at = ? WHERE id = ?')
+      .bind(profile.email || '', profile.name || '', profile.picture || '', now, profile.sub)
+      .run();
+  }
+
+  await provisionAccountSchema(env, schema);
+
+  return {
+    id: profile.sub,
+    email: profile.email || '',
+    name: profile.name || '',
+    picture: profile.picture || '',
+    neon_schema: schema,
+    created_at: existing ? existing.created_at : now,
+  };
+}
+
+async function getMe(request, env) {
+  const session = await readSession(request, env);
+  const account = await ensureAccount(env, session);
+  const counts = await neonQuery(
+    env,
+    `SELECT
+       (SELECT count(*) FROM "${account.neon_schema}".children) AS children,
+       (SELECT count(*) FROM "${account.neon_schema}".records) AS records`
+  );
+  return json({ account, storage: counts.rows[0] || {} });
+}
+
+/* --------------------------------------------------------------- Neon */
+
+function neonSchemaName(sub) {
+  const safe = String(sub).replace(/[^a-zA-Z0-9_]/g, '');
+  return `u_${safe}`;
+}
+
+async function neonQuery(env, query, params = []) {
+  if (!env.NEON_DATABASE_URL) throw new HttpError(500, 'missing_neon_url');
+  const host = new URL(env.NEON_DATABASE_URL).host;
+  const res = await fetch(`https://${host}/sql`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'Neon-Connection-String': env.NEON_DATABASE_URL,
+    },
+    body: JSON.stringify({ query, params }),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new HttpError(502, 'neon_error', text.slice(0, 300));
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(502, 'neon_bad_response', text.slice(0, 200));
+  }
+}
+
+async function provisionAccountSchema(env, schema) {
+  // One PL/pgSQL block: Postgres runs it as a single transaction, so two requests
+  // arriving together cannot leave a half-created schema behind, and every
+  // statement is IF NOT EXISTS, so repeats are free.
+  const ddl = `
+DO $refaq$
+BEGIN
+  CREATE SCHEMA IF NOT EXISTS "${schema}";
+  CREATE TABLE IF NOT EXISTS "${schema}".children (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name text NOT NULL,
+    birth_year int,
+    gender text,
+    notes text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS "${schema}".records (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    child_id uuid REFERENCES "${schema}".children(id) ON DELETE CASCADE,
+    kind text NOT NULL,
+    body text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS "${schema}_records_child_idx"
+    ON "${schema}".records (child_id, created_at DESC);
+END
+$refaq$;`;
+  await neonQuery(env, ddl);
+}
+
+/**
+ * Resolves the account for a session, creating the D1 row and the Neon schema
+ * on first use. Safe when several requests for a new account land at once:
+ * the D1 insert is INSERT OR IGNORE and the Neon DDL is one idempotent block.
+ */
+async function ensureAccount(env, session) {
+  let account = await env.DB.prepare(
+    'SELECT id, email, name, picture, neon_schema, created_at, last_login_at FROM users WHERE id = ?'
+  )
+    .bind(session.sub)
+    .first();
+
+  if (!account) {
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO users (id, email, name, picture, neon_schema, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+      .bind(
+        session.sub,
+        session.email || '',
+        session.name || '',
+        session.picture || '',
+        neonSchemaName(session.sub),
+        now,
+        now
+      )
+      .run();
+    account = await env.DB.prepare(
+      'SELECT id, email, name, picture, neon_schema, created_at, last_login_at FROM users WHERE id = ?'
+    )
+      .bind(session.sub)
+      .first();
+  }
+
+  if (!account) throw new HttpError(500, 'account_provisioning_failed');
+  await provisionAccountSchema(env, account.neon_schema);
+  return account;
+}
+
+async function listChildren(request, env) {
+  const session = await readSession(request, env);
+  const account = await ensureAccount(env, session);
+  const schema = account.neon_schema;
+  const rows = await neonQuery(
+    env,
+    `SELECT id, name, birth_year, gender, notes, created_at FROM "${schema}".children ORDER BY created_at`
+  );
+  return json({ schema, children: rows.rows });
+}
+
+async function createChild(request, env) {
+  const session = await readSession(request, env);
+  const account = await ensureAccount(env, session);
+  const schema = account.neon_schema;
+  const body = await readJson(request);
+  if (!body.name) throw new HttpError(400, 'name_required');
+  const rows = await neonQuery(
+    env,
+    `INSERT INTO "${schema}".children (name, birth_year, gender, notes)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id, name, birth_year, gender, notes, created_at`,
+    [body.name, body.birth_year || null, body.gender || null, body.notes || null]
+  );
+  return json({ schema, child: rows.rows[0] }, 201);
+}
+
+async function listRecords(request, env) {
+  const session = await readSession(request, env);
+  const account = await ensureAccount(env, session);
+  const schema = account.neon_schema;
+  const childId = new URL(request.url).searchParams.get('child_id');
+  const rows = childId
+    ? await neonQuery(
+        env,
+        `SELECT id, child_id, kind, body, created_at FROM "${schema}".records WHERE child_id = $1 ORDER BY created_at DESC LIMIT 200`,
+        [childId]
+      )
+    : await neonQuery(
+        env,
+        `SELECT id, child_id, kind, body, created_at FROM "${schema}".records ORDER BY created_at DESC LIMIT 200`
+      );
+  return json({ schema, records: rows.rows });
+}
+
+async function createRecord(request, env) {
+  const session = await readSession(request, env);
+  const account = await ensureAccount(env, session);
+  const schema = account.neon_schema;
+  const body = await readJson(request);
+  if (!body.body) throw new HttpError(400, 'body_required');
+  const rows = await neonQuery(
+    env,
+    `INSERT INTO "${schema}".records (child_id, kind, body) VALUES ($1, $2, $3)
+     RETURNING id, child_id, kind, body, created_at`,
+    [body.child_id || null, body.kind || 'note', body.body]
+  );
+  return json({ schema, record: rows.rows[0] }, 201);
+}
+
+/* --------------------------------------------------------- Cloudinary */
+
+async function sha1Hex(input) {
+  const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function cloudinarySignature(env, params) {
+  const toSign = Object.keys(params)
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join('&');
+  return sha1Hex(`${toSign}${env.CLOUDINARY_API_SECRET}`);
+}
+
+async function uploadMedia(request, env) {
+  const session = await readSession(request, env);
+  const contentType = request.headers.get('content-type') || '';
+  if (!contentType.includes('multipart/form-data')) {
+    throw new HttpError(415, 'multipart_required');
+  }
+  const form = await request.formData();
+  const file = form.get('file');
+  if (!file || typeof file === 'string') throw new HttpError(400, 'file_required');
+  const folder = String(form.get('folder') || `refaq/${session.sub}`);
+  const categoryId = form.get('category_id');
+
+  const timestamp = Math.floor(Date.now() / 1000);
+  const params = { folder, timestamp };
+  const signature = await cloudinarySignature(env, params);
+
+  const upload = new FormData();
+  upload.append('file', file, file.name || 'upload');
+  upload.append('api_key', env.CLOUDINARY_API_KEY);
+  upload.append('timestamp', String(timestamp));
+  upload.append('folder', folder);
+  upload.append('signature', signature);
+
+  const res = await fetch(
+    `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/auto/upload`,
+    { method: 'POST', body: upload }
+  );
+  const result = await res.json();
+  if (!res.ok) throw new HttpError(502, 'cloudinary_upload_failed', JSON.stringify(result).slice(0, 300));
+
+  const inserted = await env.DB.prepare(
+    `INSERT INTO media (cloudinary_public_id, url, secure_url, resource_type, format, bytes, width, height, owner_user_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+  )
+    .bind(
+      result.public_id,
+      result.url,
+      result.secure_url,
+      result.resource_type,
+      result.format || null,
+      result.bytes || null,
+      result.width || null,
+      result.height || null,
+      session.sub,
+      new Date().toISOString()
+    )
+    .first();
+
+  const mediaId = inserted.id;
+  if (categoryId) {
+    await env.DB.prepare('UPDATE categories SET media_id = ? WHERE id = ?')
+      .bind(mediaId, Number(categoryId))
+      .run();
+  }
+
+  return json(
+    {
+      id: mediaId,
+      publicId: result.public_id,
+      url: result.url,
+      secureUrl: result.secure_url,
+      resourceType: result.resource_type,
+      format: result.format,
+      bytes: result.bytes,
+      width: result.width,
+      height: result.height,
+      storedIn: 'D1.media',
+      categoryId: categoryId ? Number(categoryId) : null,
+    },
+    201
+  );
+}
+
+async function signUpload(request, env) {
+  await readSession(request, env);
+  const body = await readJson(request);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const params = { timestamp };
+  if (body.folder) params.folder = String(body.folder);
+  const signature = await cloudinarySignature(env, params);
+  return json({
+    cloudName: env.CLOUDINARY_CLOUD_NAME,
+    apiKey: env.CLOUDINARY_API_KEY,
+    timestamp,
+    folder: params.folder || null,
+    signature,
+    uploadUrl: `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/auto/upload`,
+    note: 'POST multipart/form-data with file, api_key, timestamp, signature (and folder if given). Then POST the returned secure_url to /api/media/attach.',
+  });
+}
+
+async function getMedia(env, id) {
+  const row = await env.DB.prepare(
+    'SELECT id, cloudinary_public_id, url, secure_url, resource_type, format, bytes, width, height, created_at FROM media WHERE id = ?'
+  )
+    .bind(id)
+    .first();
+  if (!row) throw new HttpError(404, 'media_not_found');
+  return json({ media: row });
+}
+
+/* ---------------------------------------------------------------- misc */
+
+async function readJson(request) {
+  try {
+    return (await request.json()) || {};
+  } catch {
+    throw new HttpError(400, 'invalid_json');
+  }
+}
