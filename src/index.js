@@ -37,7 +37,7 @@ function corsHeaders(request, env) {
     .map((s) => s.trim())
     .filter(Boolean);
   const headers = {
-    'access-control-allow-methods': 'GET,POST,OPTIONS',
+    'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
     'access-control-allow-headers': 'content-type,authorization',
     'access-control-max-age': '86400',
     vary: 'origin',
@@ -81,6 +81,7 @@ async function route(request, env, url) {
   if (path === '/api/stages' && method === 'GET') return listStages(env);
   if ((m = path.match(/^\/api\/stages\/([^/]+)$/)) && method === 'GET') return getStage(env, decodeURIComponent(m[1]));
   if ((m = path.match(/^\/api\/categories\/(\d+)$/)) && method === 'GET') return getCategory(env, Number(m[1]));
+  if ((m = path.match(/^\/api\/cards\/([^/]+)\/(.+)$/)) && method === 'GET') return getCardByName(env, decodeURIComponent(m[1]), decodeURIComponent(m[2]));
 
   // ---- auth ----
   if (path === '/api/auth/google' && method === 'POST') return signInWithIdToken(request, env);
@@ -97,6 +98,15 @@ async function route(request, env, url) {
 
   // ---- media (Cloudinary + D1) ----
   if (path === '/api/media' && method === 'POST') return uploadMedia(request, env);
+
+  // ---- admin (public content only, allowlisted Google subs) ----
+  if (path === '/api/admin/me' && method === 'GET') return adminMe(request, env);
+  if (path === '/api/admin/overview' && method === 'GET') return adminOverview(request, env);
+  if (path === '/api/admin/accounts' && method === 'GET') return adminAccounts(request, env);
+  if (path === '/api/admin/categories' && method === 'POST') return adminCreateCategory(request, env);
+  if ((m = path.match(/^\/api\/admin\/categories\/(\d+)$/)) && method === 'GET') return adminGetCategory(request, env, Number(m[1]));
+  if ((m = path.match(/^\/api\/admin\/categories\/(\d+)$/)) && method === 'PATCH') return adminUpdateCategory(request, env, Number(m[1]));
+  if ((m = path.match(/^\/api\/admin\/categories\/(\d+)$/)) && method === 'DELETE') return adminDeleteCategory(request, env, Number(m[1]));
   if (path === '/api/media/sign' && method === 'POST') return signUpload(request, env);
   if ((m = path.match(/^\/api\/media\/(\d+)$/)) && method === 'GET') return getMedia(env, Number(m[1]));
 
@@ -295,9 +305,49 @@ async function signInWithIdToken(request, env) {
   return json({ token, expiresIn: 60 * 60 * 24 * 30, account, neonSchema: account.neon_schema });
 }
 
+// الواجهات المسموح لها تستقبل الجلسة بعد تسجيل الدخول (التطبيق، لوحة الإدارة، التطوير المحلي).
+const RETURN_ALLOWED_ORIGINS = [
+  'https://refaq.pages.dev',
+  'https://refaq-admin.pages.dev',
+  'https://meebrain3.github.io',
+  'http://localhost:5173',
+  'http://localhost:8788'
+];
+
+function allowedReturn(raw, env) {
+  if (!raw) return null;
+  let target;
+  try {
+    target = new URL(raw);
+  } catch {
+    return null;
+  }
+  const allowed = new Set(RETURN_ALLOWED_ORIGINS);
+  for (const o of String(env.APP_ORIGINS || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    try {
+      allowed.add(new URL(o).origin);
+    } catch {
+      /* skip bad entries */
+    }
+  }
+  return allowed.has(target.origin) ? target.toString() : null;
+}
+
+function encodeState(payload) {
+  return bytesToB64url(new TextEncoder().encode(JSON.stringify(payload)));
+}
+
+function decodeState(raw) {
+  try {
+    return JSON.parse(new TextDecoder().decode(b64urlToBytes(String(raw || ''))));
+  } catch {
+    return {};
+  }
+}
+
 async function startGoogleSignIn(env, url) {
   const redirectUri = `${url.origin}/auth/google/callback`;
-  const state = crypto.randomUUID();
+  const state = encodeState({ n: crypto.randomUUID(), r: allowedReturn(url.searchParams.get('return'), env) });
   const params = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri,
@@ -343,7 +393,8 @@ async function finishGoogleSignIn(env, url) {
     env
   );
 
-  const target = new URL(env.SIGNIN_REDIRECT || '/', url.origin);
+  const requested = decodeState(state).r;
+  const target = new URL(requested || env.SIGNIN_REDIRECT || '/', url.origin);
   const fragment = `token=${encodeURIComponent(session)}&state=${encodeURIComponent(state || '')}`;
   // Keep any hash route the app already uses (e.g. #/auth) so the SPA can route
   // after reading the token:  https://app/#/auth?token=...&state=...
@@ -629,6 +680,252 @@ async function readContext(request, env) {
     ? await neonQuery(env, `SELECT * FROM "${schema}".ai_context WHERE child_id = $1`, [childId])
     : await neonQuery(env, `SELECT * FROM "${schema}".ai_context ORDER BY name`);
   return json({ schema, context: rows.rows });
+}
+
+// التطبيق بيسأل بالمرحلة والاسم، فبيرجعله البطاقة من D1 مباشرة (نفس اللي لوحة الإدارة بتعدّله).
+async function getCardByName(env, stageId, name) {
+  const cat = await env.DB.prepare(
+    `SELECT c.id, c.stage_id, c.name, c.card_normal, c.card_say, c.card_avoid,
+            m.secure_url AS media_url, m.resource_type AS media_type
+     FROM categories c LEFT JOIN media m ON m.id = c.media_id
+     WHERE c.stage_id = ? AND c.name = ?`
+  )
+    .bind(stageId, name)
+    .first();
+  if (!cat) throw new HttpError(404, 'category_not_found');
+  const hasCard = Boolean(cat.card_normal || cat.media_url);
+  return json({
+    id: cat.id,
+    stageId: cat.stage_id,
+    name: cat.name,
+    card: hasCard
+      ? {
+          normal: cat.card_normal || null,
+          say: safeParse(cat.card_say, []),
+          avoid: safeParse(cat.card_avoid, []),
+          mediaUrl: cat.media_url || null,
+          mediaType: cat.media_type || null
+        }
+      : null
+  });
+}
+
+/* ------------------------------------------------------------ admin */
+
+async function requireAdmin(request, env) {
+  const session = await readSession(request, env);
+  const row = await env.DB.prepare('SELECT sub FROM admins WHERE sub = ?').bind(session.sub).first();
+  if (!row) throw new HttpError(403, 'not_an_admin');
+  return session;
+}
+
+function maskSub(sub) {
+  const value = String(sub || '');
+  return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`;
+}
+
+async function refreshStageCounts(env, stageId) {
+  await env.DB.prepare(
+    'UPDATE stages SET category_count = (SELECT count(*) FROM categories WHERE stage_id = ?) WHERE id = ?'
+  )
+    .bind(stageId, stageId)
+    .run();
+}
+
+async function adminMe(request, env) {
+  const session = await readSession(request, env);
+  const admin = await env.DB.prepare('SELECT sub FROM admins WHERE sub = ?').bind(session.sub).first();
+  const account = await env.DB.prepare(
+    'SELECT id, email, name, picture, neon_schema, created_at, last_login_at FROM users WHERE id = ?'
+  )
+    .bind(session.sub)
+    .first();
+  return json({ isAdmin: Boolean(admin), account: account || null });
+}
+
+async function adminOverview(request, env) {
+  await requireAdmin(request, env);
+  const stages = await env.DB.prepare('SELECT id, title, sort, cases, category_count FROM stages ORDER BY sort').all();
+  const cats = await env.DB.prepare(
+    `SELECT c.id, c.stage_id, c.name, c.rank, c.cases, c.pct, c.media_id,
+            c.card_normal IS NOT NULL AS has_card,
+            m.secure_url AS media_url, m.resource_type AS media_type
+     FROM categories c LEFT JOIN media m ON m.id = c.media_id
+     ORDER BY c.stage_id, c.rank`
+  ).all();
+  const byStage = new Map();
+  for (const c of cats.results || []) {
+    if (!byStage.has(c.stage_id)) byStage.set(c.stage_id, []);
+    byStage.get(c.stage_id).push({
+      id: c.id,
+      name: c.name,
+      rank: c.rank,
+      cases: c.cases,
+      pct: c.pct,
+      hasCard: Boolean(c.has_card),
+      mediaUrl: c.media_url || null,
+      mediaType: c.media_type || null
+    });
+  }
+  const list = (stages.results || []).map((s) => ({
+    id: s.id,
+    title: s.title,
+    cases: s.cases,
+    categoryCount: s.category_count,
+    categories: byStage.get(s.id) || []
+  }));
+  const accounts = await env.DB.prepare('SELECT count(*) AS n FROM users').first();
+  return json({
+    stages: list,
+    totals: {
+      stages: list.length,
+      categories: (cats.results || []).length,
+      withCards: (cats.results || []).filter((c) => c.has_card).length,
+      withMedia: (cats.results || []).filter((c) => c.media_id).length,
+      accounts: accounts ? accounts.n : 0
+    }
+  });
+}
+
+// حسابات اللي سجلوا: عدّادات بس. مفيش أي بيانات أطفال ولا محتوى من مساحاتهم.
+async function adminAccounts(request, env) {
+  await requireAdmin(request, env);
+  const users = await env.DB.prepare(
+    'SELECT id, email, name, picture, neon_schema, created_at, last_login_at FROM users ORDER BY created_at DESC LIMIT 50'
+  ).all();
+  const accounts = [];
+  for (const u of users.results || []) {
+    let counts = { children: null, records: null };
+    try {
+      const res = await neonQuery(
+        env,
+        `SELECT (SELECT count(*) FROM "${u.neon_schema}".children) AS children,
+                (SELECT count(*) FROM "${u.neon_schema}".records) AS records`
+      );
+      if (res.rows && res.rows[0]) counts = res.rows[0];
+    } catch {
+      /* schema لسه مش موجود */
+    }
+    accounts.push({
+      id: maskSub(u.id),
+      email: u.email,
+      name: u.name,
+      picture: u.picture,
+      neon_schema: u.neon_schema,
+      created_at: u.created_at,
+      last_login_at: u.last_login_at,
+      children: counts.children,
+      records: counts.records
+    });
+  }
+  return json({ accounts });
+}
+
+async function adminGetCategory(request, env, id) {
+  await requireAdmin(request, env);
+  const cat = await env.DB.prepare(
+    `SELECT c.id, c.stage_id, c.name, c.rank, c.cases, c.pct, c.card_normal, c.card_say, c.card_avoid, c.media_id,
+            c.updated_at, m.secure_url AS media_url, m.resource_type AS media_type, m.id AS media_row_id
+     FROM categories c LEFT JOIN media m ON m.id = c.media_id WHERE c.id = ?`
+  )
+    .bind(id)
+    .first();
+  if (!cat) throw new HttpError(404, 'category_not_found');
+  return json({
+    category: {
+      id: cat.id,
+      stageId: cat.stage_id,
+      name: cat.name,
+      rank: cat.rank,
+      cases: cat.cases,
+      pct: cat.pct,
+      updatedAt: cat.updated_at,
+      card: {
+        normal: cat.card_normal || '',
+        say: safeParse(cat.card_say, []),
+        avoid: safeParse(cat.card_avoid, []),
+        mediaId: cat.media_id || null,
+        mediaUrl: cat.media_url || null,
+        mediaType: cat.media_type || null
+      }
+    }
+  });
+}
+
+async function adminCreateCategory(request, env) {
+  await requireAdmin(request, env);
+  const body = await readJson(request);
+  const stageId = String(body.stage_id || '').trim();
+  const name = String(body.name || '').trim();
+  if (!stageId || !name) throw new HttpError(400, 'stage_and_name_required');
+  const stage = await env.DB.prepare('SELECT id FROM stages WHERE id = ?').bind(stageId).first();
+  if (!stage) throw new HttpError(400, 'unknown_stage');
+  const max = await env.DB.prepare('SELECT COALESCE(MAX(rank), 0) AS maxRank FROM categories WHERE stage_id = ?')
+    .bind(stageId)
+    .first();
+  const now = new Date().toISOString();
+  const inserted = await env.DB.prepare(
+    'INSERT INTO categories (stage_id, name, rank, cases, pct, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id'
+  )
+    .bind(stageId, name, body.rank != null ? Number(body.rank) : Number(max.maxRank || 0) + 1, Number(body.cases || 0), Number(body.pct || 0), now)
+    .run();
+  await refreshStageCounts(env, stageId);
+  const id = inserted.results && inserted.results[0] ? inserted.results[0].id : inserted.meta.last_row_id;
+  return json({ id }, 201);
+}
+
+async function adminUpdateCategory(request, env, id) {
+  await requireAdmin(request, env);
+  const body = await readJson(request);
+  const cat = await env.DB.prepare('SELECT id, stage_id FROM categories WHERE id = ?').bind(id).first();
+  if (!cat) throw new HttpError(404, 'category_not_found');
+
+  const fields = [];
+  const values = [];
+  const set = (col, value) => {
+    fields.push(`${col} = ?`);
+    values.push(value);
+  };
+  const asList = (value) =>
+    JSON.stringify(
+      Array.isArray(value) ? value.map((x) => String(x).trim()).filter(Boolean) : String(value).split('\n').map((x) => x.trim()).filter(Boolean)
+    );
+
+  if (body.name != null) set('name', String(body.name).trim());
+  if (body.rank != null) set('rank', Number(body.rank));
+  if (body.cases != null) set('cases', Number(body.cases));
+  if (body.pct != null) set('pct', Number(body.pct));
+  // فاضي معناها NULL: الفئة بترجع "من غير بطاقة" زي ما كانت، مش بطاقة بنص فاضي
+  if (body.card_normal !== undefined) {
+    const text = String(body.card_normal).trim();
+    set('card_normal', text ? String(body.card_normal) : null);
+  }
+  if (body.card_say !== undefined) {
+    const list = asList(body.card_say);
+    set('card_say', list === '[]' ? null : list);
+  }
+  if (body.card_avoid !== undefined) {
+    const list = asList(body.card_avoid);
+    set('card_avoid', list === '[]' ? null : list);
+  }
+  if (body.media_id !== undefined) set('media_id', body.media_id === null ? null : Number(body.media_id));
+  if (!fields.length) throw new HttpError(400, 'nothing_to_update');
+  set('updated_at', new Date().toISOString());
+
+  await env.DB.prepare(`UPDATE categories SET ${fields.join(', ')} WHERE id = ?`)
+    .bind(...values, id)
+    .run();
+  if (body.name != null) await refreshStageCounts(env, cat.stage_id);
+  return adminGetCategory(request, env, id);
+}
+
+async function adminDeleteCategory(request, env, id) {
+  await requireAdmin(request, env);
+  const cat = await env.DB.prepare('SELECT id, stage_id FROM categories WHERE id = ?').bind(id).first();
+  if (!cat) throw new HttpError(404, 'category_not_found');
+  await env.DB.prepare('DELETE FROM categories WHERE id = ?').bind(id).run();
+  await refreshStageCounts(env, cat.stage_id);
+  return json({ deleted: true, id });
 }
 
 /* --------------------------------------------------------- Cloudinary */
