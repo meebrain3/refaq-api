@@ -1,0 +1,19 @@
+name = "refaq-api"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "refaq-content"
+database_id = "PASTE_D1_UUID"
+
+# Secrets (never commit real values):
+#   npx wrangler secret put GOOGLE_CLIENT_ID
+#   npx wrangler secret put GOOGLE_CLIENT_SECRET
+#   npx wrangler secret put SESSION_SECRET
+#   npx wrangler secret put NEON_DATABASE_URL
+#   npx wrangler secret put CLOUDINARY_CLOUD_NAME
+#   npx wrangler secret put CLOUDINARY_API_KEY
+#   npx wrangler secret put CLOUDINARY_API_SECRET
+#   npx wrangler secret put APP_ORIGINS
+#   npx wrangler secret put SIGNIN_REDIRECT
