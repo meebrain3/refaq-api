@@ -248,3 +248,14 @@ app uses, so an edit in the panel shows up in the app immediately.
 - الأسئلة الطبية بتتحول لدكتور بقاعدة كلمات مفتاحية قبل أي استدعاء للموديل، والردود بتتبني من
   محتوى الفئة في D1 بس. الموديل الأساسي `@cf/meta/llama-3.3-70b-instruct-fp8-fast` وفيه fallback.
 - الربط: `[ai] binding = "AI"` في `wrangler.toml`. البذرة: `content/food-weight.json` الى جدول `assistant_content`.
+
+## محتوى فئات المرحلة 0-2
+
+كل فئة في المرحلة الأولى ليها صفحة بنفس شكل «الأكل والوزن» (تبويبات: الرئيسية / الدروس / المحاكاة / النمو / المساعد).
+المحتوى في `content/assistant/0-2/<slug>.json`، وكل ملف بيتسجل في D1 كصف واحد في `assistant_content` بمفتاح `0-2|<اسم الفئة>`:
+
+```bash
+node scripts/build-assistant-seed.mjs   # dist/assistant-seed.sql
+```
+
+نفس الملفات منسوخة في تطبيق الواجهة على `public/data/assistant/0-2/<slug>.json` (الصفحة بتقراها من الموقع مباشرة).
