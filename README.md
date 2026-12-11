@@ -239,3 +239,12 @@ timestamp and the text, and an `ai_context` view that returns one child with all
 Admin routes require a session whose Google sub is listed in the D1 `admins` table; everyone else gets
 `403 not_an_admin`. The panel edits public content only. `GET /api/cards/:stageId/:name` is the public read the
 app uses, so an edit in the panel shows up in the app immediately.
+
+## المساعد الذكي (Workers AI)
+
+- `GET /api/assistant/content?stage=<id>&category=<name>`: محتوى الفئة من جدول `assistant_content` في D1.
+- `POST /api/assistant/ask` بجسم `{ stage, category, age, question }`: بيرجع `{ kind, answer }`،
+  و`kind` بتكون `answer` أو `doctor` أو `scope`.
+- الأسئلة الطبية بتتحول لدكتور بقاعدة كلمات مفتاحية قبل أي استدعاء للموديل، والردود بتتبني من
+  محتوى الفئة في D1 بس. الموديل الأساسي `@cf/meta/llama-3.3-70b-instruct-fp8-fast` وفيه fallback.
+- الربط: `[ai] binding = "AI"` في `wrangler.toml`. البذرة: `content/food-weight.json` الى جدول `assistant_content`.

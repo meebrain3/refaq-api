@@ -99,6 +99,10 @@ async function route(request, env, url) {
   // ---- media (Cloudinary + D1) ----
   if (path === '/api/media' && method === 'POST') return uploadMedia(request, env);
 
+  // ---- assistant (Workers AI + D1 content) ----
+  if (path === '/api/assistant/content' && method === 'GET') return getAssistantContent(env, url);
+  if (path === '/api/assistant/ask' && method === 'POST') return askAssistant(request, env);
+
   // ---- admin (public content only, allowlisted Google subs) ----
   if (path === '/api/admin/me' && method === 'GET') return adminMe(request, env);
   if (path === '/api/admin/overview' && method === 'GET') return adminOverview(request, env);
@@ -1054,4 +1058,201 @@ async function readJson(request) {
   } catch {
     throw new HttpError(400, 'invalid_json');
   }
+}
+
+
+/* ------------------------------------------------------------ assistant */
+
+// المساعد الذكي: محتوى الفئة من D1 + Workers AI.
+// قاعدة صارمة: مفيش تشخيص طبي ولا أدوية. أي سؤال طبي بيروح لدكتور على طول
+// من غير ما نكلم الموديل أصلًا، عشان التحويل يبقى مضمون.
+
+const ASSISTANT_MAX_QUESTION = 600;
+const ASSISTANT_MODELS = [
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  '@cf/meta/llama-3.1-8b-instruct',
+];
+
+const MEDICAL_TERMS = [
+  'حرارة', 'سخونية', 'سخونة', 'حمى', 'ترمومتر',
+  'قيء', 'ترجيع', 'بترجع', 'بيرجع', 'استفراغ',
+  'إسهال', 'اسهال', 'دم في', 'دم مع', 'براز دموي',
+  'اختناق', 'شرقة', 'اتخنق', 'غصة',
+  'تنفس', 'كتمة', 'صفير في الصدر', 'كحة شديدة', 'بلغم',
+  'تشنج', 'تشنجات', 'صرع', 'فقدان الوعي', 'مش بيرد',
+  'حساسية', 'طفح', 'هرش', 'تورم', 'انتفاخ الوش', 'ارتكاريا',
+  'دوا', 'دواء', 'أدوية', 'ادوية', 'مكمل', 'مكملات', 'جرعة', 'فيتامين د', 'حديد', 'شراب حديد', 'مضاد حيوي', 'بندول', 'باراسيتامول', 'تحاميل',
+  'تشخيص', 'تحليل', 'تحاليل', 'أشعة', 'اشعة', 'التهاب', 'بكتيريا', 'فيروس', 'أنيميا', 'انيميا', 'شحوب', 'شفايف زرقاء',
+  'مش بيزيد وزنه', 'وزنه مش بيزيد', 'وزنه بينزل', 'بيقل وزنه', 'نازل وزنه', 'وزنه قل', 'مش بيكبر', 'نقص نمو', 'سوء تغذية', 'منحنى نازل', 'منحني نازل',
+  'جفاف', 'قلة بول', 'مبقاش بيبول', 'بلع جسم', 'بلع حاجة', 'تسمم', 'سم',
+  'حساسية الحليب', 'حساسية بروتين', 'لاكتوز', 'ارتجاع شديد', 'استرجاع',
+  'سكر', 'سكري', 'غدة', 'هرمونات', 'تشوه', 'عيب خلقي', 'تأخر نمو شديد',
+];
+
+const DOCTOR_ANSWER =
+  'السؤال ده محتاج دكتور أطفال يشوف الطفل بنفسه. أنا مش بدي تشخيص ولا بدي دوا أو جرعة.\n' +
+  'لو فيه حرارة عالية، صعوبة تنفس، قيء متكرر، إسهال شديد، دم، تشنج، أو الطفل بيرفض الرضاعة والسوائل، روحي الطوارئ أو كلمي دكتور الطفل فورًا.\n' +
+  'غير كده احجزي موعد مع دكتور الأطفال، وقولي له الأعراض من إمتى، ولو الوزن مش بيزيد هاتي معاكي سجل القياسات.';
+
+const ASSISTANT_SYSTEM = [
+  'إنت مساعد لأهل أطفال صغيرين جوه تطبيق «براعم»، في فئة «الأكل والوزن» لمرحلة من الولادة لسنتين.',
+  'بتتكلم مصري بسيط وهادي ومختصر، وبتحترم إن الأهل تعبانين ومحتاجين خطوة عملية واحدة واضحة.',
+  'شكل الرد:',
+  '- سطر واحد بس يوصف الموقف بهدوء من غير حكم ومن غير تخويف.',
+  '- بعده ٣ أو ٤ خطوات عملية، كل خطوة في سطر لوحدها وتبدأ بفعل (قدمي، جربي، سجلي، اقعدي، استمري).',
+  '- اقفل بسطر واحد: جملة تقولها للطفل، خدها من المحتوى اللي تحت.',
+  'قواعدك:',
+  '1) كل الخطوات تبقى من محتوى الفئة اللي تحت. لو السؤال مالوش علاقة بالأكل والوزن والنمو، قول إن ده بره محتوى الفئة دي.',
+  '2) ممنوع تمامًا: تشخيص، أو رأي طبي، أو اسم دوا، أو جرعة، أو تفسير تحليل. لو السؤال فيه أي حاجة طبية، متجاوبش عليه طبياً وقول إنه محتاج دكتور أطفال.',
+  '3) ممنوع تخوّف الأهل أو تحكم على الطفل أو تقارن بين الأطفال. اتكلم عن السلوك والخطوات.',
+  '4) ممنوع تنسخ قايمة المحتوى كلها. اختار اللي يناسب الموقف بس.',
+  '5) من غير عناوين ولا ماركداون ولا نجوم، ومن غير مقدمات زي «سؤال جميل».',
+].join('\n');
+
+function assistantKey(stage, category) {
+  return `${stage}|${category}`;
+}
+
+async function getAssistantContent(env, url) {
+  const stage = String(url.searchParams.get('stage') || '').trim();
+  const category = String(url.searchParams.get('category') || '').trim();
+  if (!stage || !category) throw new HttpError(400, 'stage_and_category_required');
+  const row = await env.DB.prepare('SELECT body FROM assistant_content WHERE key = ?')
+    .bind(assistantKey(stage, category))
+    .first();
+  if (!row) throw new HttpError(404, 'assistant_content_not_found');
+  return new Response(row.body, {
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'public, max-age=120',
+    },
+  });
+}
+
+const TOPIC_TERMS = [
+  'أكل', 'اكل', 'طعام', 'وجبة', 'وجبات', 'وجبه', 'ياكل', 'بياكل', 'بتاكل', 'بترضع', 'رضاعة', 'رضاعه', 'حليب', 'لبن', 'ببرونة', 'ببرونه',
+  'وزن', 'بيزن', 'الميزان', 'ميزان', 'طول', 'نمو', 'بيكبر', 'نحيف', 'نحافه', 'تخين', 'سمنه', 'سمنة', 'قياس', 'قياسات',
+  'تغذية', 'تغذيه', 'خضار', 'خضروات', 'فاكهة', 'فاكهه', 'بروتين', 'لحمة', 'لحم', 'فراخ', 'سمك', 'بيض', 'عدس', 'فول', 'بقوليات',
+  'حديد', 'فيتامين', 'كالسيوم', 'ماء', 'مياه', 'عصير', 'سكر', 'ملح', 'شهية', 'شهيه', 'انتقائي', 'انتقائية', 'بيرفض', 'ترفض', 'رفض',
+  'اختناق', 'شرقة', 'شرقه', 'مضغ', 'بلع', 'ملعقة', 'ملعقه', 'كوب', 'سفرة', 'سفره', 'لقمة', 'لقمه', 'حلويات', 'حلوى', 'مكسرات', 'عنب',
+  'نوم', 'شبع', 'جوع', 'طبيب', 'دكتور', 'منحنى', 'منحني',
+  'عشاء', 'غدا', 'غداء', 'فطار', 'افطار', 'سناك', 'خفيفة', 'خفيفه', 'أكلة', 'اكلة', 'أكلات', 'اكلات', 'طبق', 'طبيخ', 'وصفة', 'وصفه',
+  'يزيد', 'بيزيد', 'زيادة', 'بينقص', 'نقص',
+];
+
+const OFF_TOPIC_ANSWER =
+  'المساعد ده بيرد على أسئلة الأكل والوزن والنمو في السن ده بس، ومش هيفتي في حاجة تانية.\n' +
+  'جربي تسألي عن: رفض الأكل، كمية الحليب، الوزن والقياسات، أو أفكار وجبات.';
+
+function offTopic(question) {
+  const norm = (t) => t.replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  const q = norm(question);
+  return !TOPIC_TERMS.some((term) => q.includes(norm(term)));
+}
+
+function medicalTermIn(question) {
+  const norm = (t) => t.replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  const q = norm(question);
+  for (const term of MEDICAL_TERMS) {
+    if (q.includes(norm(term))) return term;
+  }
+  return null;
+}
+
+// بنجهز للموديل المحتوى بس، مضغوط: الدروس (+ السن المختار الأول)، سيناريوهات، وأفكار وجبات.
+function buildAssistantContext(content, age) {
+  const parts = [];
+  const ages = Array.isArray(content.ages) ? content.ages : [];
+  const chosen = ages.find((a) => a && a.id === age) || null;
+  if (chosen) parts.push(`السن المختار: ${chosen.label} — ${chosen.title}`);
+
+  for (const lesson of content.lessons || []) {
+    const band = (lesson.content && (lesson.content[age] || lesson.content[ages[0] && ages[0].id])) || null;
+    if (!band) continue;
+    parts.push(
+      [
+        `درس: ${lesson.title}`,
+        `الخلفية: ${band.science}`,
+        `شكله في السن ده: ${band.behavior}`,
+        `خطوات: ${(band.actions || []).join(' / ')}`,
+        `جملة تقولها: ${band.words}`,
+        `ما تعملهوش: ${(band.avoid || []).join(' / ')}`,
+      ].join('\n')
+    );
+  }
+
+  const scenarios = (content.scenarios || []).slice(0, 5).map(
+    (s) => `موقف: ${s.title} — ${s.text} — الرد المناسب: ${(s.options || [])[s.correct] || ''} (${s.explain || ''})`
+  );
+  if (scenarios.length) parts.push(`سيناريوهات:\n${scenarios.join('\n')}`);
+
+  const meals = (content.mealIdeas || []).map((m) => `${m.time}: ${(m.ideas || []).join('، ')}`);
+  if (meals.length) parts.push(`أفكار وجبات:\n${meals.join('\n')}`);
+
+  const text = parts.join('\n\n');
+  return text.length > 6000 ? `${text.slice(0, 6000)}…` : text;
+}
+
+function cleanAnswer(text) {
+  return String(text || '')
+    .replace(/[*_`#>]/g, '')
+    .replace(/^\s*[-•]\s*/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 1200);
+}
+
+async function askAssistant(request, env) {
+  const body = await readJson(request);
+  const stage = String(body.stage || '').trim();
+  const category = String(body.category || '').trim();
+  const age = String(body.age || '').trim();
+  const question = String(body.question || '').trim().slice(0, ASSISTANT_MAX_QUESTION);
+  if (!question) throw new HttpError(400, 'question_required');
+
+  const row = await env.DB.prepare('SELECT body FROM assistant_content WHERE key = ?')
+    .bind(assistantKey(stage, category))
+    .first();
+  if (!row) throw new HttpError(404, 'assistant_content_not_found');
+
+  const medical = medicalTermIn(question);
+  if (medical) {
+    return json({ kind: 'doctor', reason: medical, answer: DOCTOR_ANSWER, source: 'rule' });
+  }
+
+  if (offTopic(question)) {
+    return json({ kind: 'scope', answer: OFF_TOPIC_ANSWER, source: 'rule' });
+  }
+
+  if (!env.AI) throw new HttpError(503, 'ai_not_configured');
+
+  let content = {};
+  try {
+    content = JSON.parse(row.body);
+  } catch {
+    throw new HttpError(500, 'assistant_content_invalid');
+  }
+
+  const messages = [
+    { role: 'system', content: `${ASSISTANT_SYSTEM}\n\nمحتوى الفئة (استخدمه هو بس):\n${buildAssistantContext(content, age)}` },
+    { role: 'user', content: question },
+  ];
+
+  let lastError = null;
+  let lastAnswer = null;
+  for (const model of ASSISTANT_MODELS) {
+    try {
+      const result = await env.AI.run(model, { messages, max_tokens: 360, temperature: 0.35 });
+      const answer = cleanAnswer(result && (result.response || (result.result && result.result.response)));
+      if (!answer) continue;
+      lastAnswer = answer;
+      // رد فيه كلمات لاتينية غريبة (زي ما الموديل بيلخبط لغات) بيترفض ونجرب الموديل اللي بعده
+      if (/[A-Za-z]{2,}/.test(answer.replace(/WHO/g, ''))) continue;
+      return json({ kind: 'answer', answer, model });
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  if (lastAnswer) return json({ kind: 'answer', answer: lastAnswer, model: 'fallback' });
+  throw new HttpError(502, 'ai_failed', lastError ? String(lastError.message || lastError) : 'no_answer');
 }
