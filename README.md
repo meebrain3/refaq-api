@@ -129,6 +129,10 @@ npm run smoke     # 13 end-to-end checks against the deployed URL
 `CLOUDINARY_API_SECRET`, `APP_ORIGINS`, `SIGNIN_REDIRECT` in the environment. With wrangler instead:
 `npx wrangler deploy` plus `npx wrangler secret put <NAME>` for each.
 
+For a Worker-only production upload from GitHub Actions, run the manual `Deploy Cloudflare Worker`
+workflow. It requires the repository Actions secret `CF_API_TOKEN`, preserves existing `secret_text`
+bindings, and does not seed or migrate D1 or replace any secret values.
+
 ### How the per-account schema is created
 
 `ensureAccount()` runs on every authenticated request. It inserts the `users` row with
