@@ -133,6 +133,11 @@ For a Worker-only production upload from GitHub Actions, run the manual `Deploy 
 workflow. It requires the repository Actions secret `CF_API_TOKEN`, preserves existing `secret_text`
 bindings, and does not seed or migrate D1 or replace any secret values.
 
+To publish the public admin panel to the existing Cloudflare Pages project, run the manual
+`Deploy refaq-admin Pages` workflow. It fetches `meebrain3/refaq-admin` main, builds the Vite app, and
+uploads `dist/` to `refaq-admin.pages.dev`; it uses the same `CF_API_TOKEN` secret, which must include
+Account → Cloudflare Pages → Edit. It does not change Worker bindings or secrets.
+
 ### How the per-account schema is created
 
 `ensureAccount()` runs on every authenticated request. It inserts the `users` row with

@@ -1,0 +1,44 @@
+name: Deploy refaq-admin Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: refaq-admin-pages-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and upload admin panel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch public admin source
+        id: source
+        run: |
+          git clone --depth 1 --branch main https://github.com/meebrain3/refaq-admin.git admin
+          echo "commit=$(git -C admin rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies and build
+        working-directory: admin
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - name: Deploy to the existing Cloudflare Pages project
+        working-directory: admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 8e8b9870a6963ee7b4c49a81a61f3850
+          ADMIN_COMMIT: ${{ steps.source.outputs.commit }}
+        run: >-
+          npx --yes wrangler@4 pages deploy dist
+          --project-name=refaq-admin
+          --branch=main
+          --commit-hash="$ADMIN_COMMIT"
+          --commit-message="Deploy reFAQ admin CMS from main"
