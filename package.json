@@ -6,8 +6,9 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "seed": "node scripts/build-seed.mjs",
-    "deploy": "node scripts/build-seed.mjs && node scripts/deploy.mjs",
+    "seed": "node scripts/build-seed.mjs && node scripts/build-assistant-seed.mjs",
+    "deploy": "npm run seed && node scripts/deploy.mjs",
+    "test": "npm run seed && node --test test/*.test.mjs",
     "smoke": "node scripts/smoke.mjs",
     "dev": "npx wrangler dev"
   },

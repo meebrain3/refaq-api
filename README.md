@@ -227,6 +227,9 @@ timestamp and the text, and an `ai_context` view that returns one child with all
 | --- | --- | --- |
 | GET | `/api/admin/me` | هل الحساب أدمن |
 | GET | `/api/admin/overview` | المراحل والفئات والإجماليات |
+| GET | `/api/admin/site-content` | كل مفاتيح محتوى الموقع المسموح بها |
+| PATCH | `/api/admin/site-content/:key` | حفظ `{ content: <JSON> }` لمفتاح مسموح |
+| PATCH | `/api/admin/stages/:id` | تعديل `title`, `sort`, `cases` دون تغيير المعرّف |
 | GET/POST | `/api/admin/categories` | قراءة/إضافة فئة |
 | GET/PATCH/DELETE | `/api/admin/categories/:id` | تعديل النصوص والميديا أو حذف الفئة |
 | GET | `/api/admin/accounts` | الحسابات + عدّادات أطفال/ملاحظات بس (مفيش محتوى) |
@@ -235,19 +238,28 @@ timestamp and the text, and an `ai_context` view that returns one child with all
 
 `PATCH` بياخد `card_normal`, `card_say`, `card_avoid`, `media_id`, `name`, `rank`, `cases`, `pct`. القيمة الفاضية
 بترجّع العمود NULL، فالفئة ترجع "من غير بطاقة" زي ما كانت بدل ما تبقى بطاقة بنص فاضي.
+ويقبل أيضًا `assistantContent` ككائن JSON؛ يظهر في `category.assistantContent` في رد الإدارة.
+عند إعادة تسمية الفئة يحتفظ النظام بمفتاح المحتوى القديم ويضيف نسخة للمفتاح الجديد إن لم يكن موجودًا.
+
+المسار العام `GET /api/site-content/:key` يرجع `{ key, content }` لمفاتيح الملفات المعتمدة (`index`, `food-weight`,
+`stage-0-2` إلى `stage-15-18`). عند غياب صف D1 يرجع نسخة defaults ثابتة مولدة من ملفات المحتوى. تحديثات CMS تقبل
+JSON صالحًا بحد أقصى 256 KiB؛ مفاتيح أخرى أو بنية غير مناسبة تُرفض.
+
+`GET /api/stages` يحافظ على `cases` ويضيف alias باسم `count` داخل كل فئة للتوافق مع الواجهة.
 
 Admin routes require a session whose Google sub is listed in the D1 `admins` table; everyone else gets
 `403 not_an_admin`. The panel edits public content only. `GET /api/cards/:stageId/:name` is the public read the
 app uses, so an edit in the panel shows up in the app immediately.
 
-## المساعد الذكي (Workers AI)
+## المساعد الذكي ومحادثة المرحلة
 
-- `GET /api/assistant/content?stage=<id>&category=<name>`: محتوى الفئة من جدول `assistant_content` في D1.
-- `POST /api/assistant/ask` بجسم `{ stage, category, age, question }`: بيرجع `{ kind, answer }`،
-  و`kind` بتكون `answer` أو `doctor` أو `scope`.
-- الأسئلة الطبية بتتحول لدكتور بقاعدة كلمات مفتاحية قبل أي استدعاء للموديل، والردود بتتبني من
-  محتوى الفئة في D1 بس. الموديل الأساسي `@cf/meta/llama-3.3-70b-instruct-fp8-fast` وفيه fallback.
-- الربط: `[ai] binding = "AI"` في `wrangler.toml`. البذرة: `content/food-weight.json` الى جدول `assistant_content`.
+- `GET /api/assistant/content?stage=<id>&category=<name>` يعيد محتوى الفئة من `assistant_content`.
+- `GET /api/categories/:id/assistant-content` يعيد المحتوى المرتبط بمعرّف الفئة؛ ويظل مسار الاسم القديم مدعومًا للتوافق.
+- `POST /api/assistant/ask` يقبل `{ stage, category, age, question }` ويظل متاحًا للتوافق مع تطبيق Android الأصلي.
+- `POST /api/chat` يتطلب `Authorization: Bearer <session>`، ويقبل `{ stage, category, question }`، ثم يبحث في فهرس FTS5 داخل قاعدة D1 الخاصة بالمرحلة ويعيد الرد ومصادر المقاطع ذات الصلة.
+- بوابات المخاطر الطبية والأزمات والأسئلة الشرعية تعمل قبل أي استدعاء للنموذج. Groq هو المزود الأساسي، وWorkers AI احتياطي. يقتصر السياق المرسل على نص السؤال والمقاطع المسترجعة؛ لا تُرسل بيانات الطفل الشخصية أو بيانات الحساب.
+- لا تُحفظ نصوص الأسئلة أو الردود. جدول `provider_usage` يحفظ عدادات إجمالية يومية للمزود والموديل فقط. يعمل `POST /api/assistant/ask` القديم كما كان، وتستخدم واجهة React `/api/chat` للفئات المناسبة.
+- الربط: `[ai] binding = "AI"`، ومفاتيح D1 للمراحل الست في `wrangler.toml`. مفتاح `GROQ_API_KEY` موجود كسرّ Worker ولا يُخزّن في المستودع.
 
 ## محتوى فئات المرحلة 0-2
 
@@ -255,7 +267,11 @@ app uses, so an edit in the panel shows up in the app immediately.
 المحتوى في `content/assistant/0-2/<slug>.json`، وكل ملف بيتسجل في D1 كصف واحد في `assistant_content` بمفتاح `0-2|<اسم الفئة>`:
 
 ```bash
-node scripts/build-assistant-seed.mjs   # dist/assistant-seed.sql
+npm run seed   # dist/*.sql + src/site-content-defaults.js
 ```
+
+تُطبّق ملفات `schema/NNNN_*.sql` بترتيبها مع تسجيلها في `schema_migrations`. كلا seed builders يستخدمان
+`ON CONFLICT DO NOTHING` حتى لا تمحو إعادة التهيئة تغييرات الإدارة. مقسّم SQL يتجاهل الفواصل المنقوطة داخل
+النصوص المقتبسة. لا تشغّل `scripts/deploy.mjs` إلا ضمن نشر مصرح به؛ اختبارات `npm test` محلية فقط.
 
 نفس الملفات منسوخة في تطبيق الواجهة على `public/data/assistant/0-2/<slug>.json` (الصفحة بتقراها من الموقع مباشرة).

@@ -8,7 +8,37 @@ binding = "AI"
 [[d1_databases]]
 binding = "DB"
 database_name = "refaq-content"
-database_id = "PASTE_D1_UUID"
+database_id = "b56f4132-cbd0-4116-b01d-66e57fda37a8"
+
+[[d1_databases]]
+binding = "DB_STAGE_0_2"
+database_name = "refaq_stage_0_2"
+database_id = "fa9ae062-7e3c-47e6-b2b9-14581b774836"
+
+[[d1_databases]]
+binding = "DB_STAGE_3_5"
+database_name = "refaq_stage_3_5"
+database_id = "89da1e19-f37a-4c4e-bf8c-16b0e40d0345"
+
+[[d1_databases]]
+binding = "DB_STAGE_6_8"
+database_name = "refaq_stage_6_8"
+database_id = "5e82680e-ffa9-4c8f-9b63-02ce84a8ce02"
+
+[[d1_databases]]
+binding = "DB_STAGE_9_11"
+database_name = "refaq_stage_9_11"
+database_id = "48c77c78-eab8-4255-9d53-9a741b4efcd6"
+
+[[d1_databases]]
+binding = "DB_STAGE_12_14"
+database_name = "refaq_stage_12_14"
+database_id = "7821c294-185f-4850-82db-e9951812f82f"
+
+[[d1_databases]]
+binding = "DB_STAGE_15_18"
+database_name = "refaq_stage_15_18"
+database_id = "d78187f7-895b-4f78-a35e-3cbfc0fce19b"
 
 # Secrets (never commit real values):
 #   npx wrangler secret put GOOGLE_CLIENT_ID
@@ -20,3 +50,4 @@ database_id = "PASTE_D1_UUID"
 #   npx wrangler secret put CLOUDINARY_API_SECRET
 #   npx wrangler secret put APP_ORIGINS
 #   npx wrangler secret put SIGNIN_REDIRECT
+#   npx wrangler secret put GROQ_API_KEY
