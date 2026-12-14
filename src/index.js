@@ -1099,66 +1099,64 @@ async function adminCreateCategory(request, env) {
 async function adminUpdateCategory(request, env, id) {
   await requireAdmin(request, env);
   const body = await readJson(request);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'invalid_category_payload');
+  const allowed = new Set(['name', 'rank', 'cases', 'pct', 'card_normal', 'card_say', 'card_avoid', 'media_id', 'assistantContent']);
+  if (Object.keys(body).some((key) => !allowed.has(key))) throw new HttpError(400, 'unsupported_category_field');
   const cat = await env.DB.prepare('SELECT id, stage_id, name FROM categories WHERE id = ?').bind(id).first();
   if (!cat) throw new HttpError(404, 'category_not_found');
-  const newName = body.name != null ? String(body.name).trim() : cat.name;
+
+  const newName = body.name != null ? (typeof body.name === 'string' ? body.name.trim() : '') : cat.name;
   if (body.name != null && (!newName || newName.length > 120)) throw new HttpError(400, 'invalid_name');
-  const assistantContent = body.assistantContent !== undefined
-    ? validateAssistantContent(body.assistantContent)
-    : null;
-
-  const fields = [];
-  const values = [];
-  const set = (col, value) => {
-    fields.push(`${col} = ?`);
-    values.push(value);
-  };
-  const asList = (value) =>
-    JSON.stringify(
-      Array.isArray(value) ? value.map((x) => String(x).trim()).filter(Boolean) : String(value).split('\n').map((x) => x.trim()).filter(Boolean)
-    );
-
+  for (const key of ['rank', 'cases', 'pct']) {
+    if (body[key] === undefined) continue;
+    const value = body[key];
+    if (typeof value !== 'number' || !Number.isFinite(value) || (key !== 'pct' && !Number.isInteger(value)) || value < 0 || (key === 'pct' && value > 100)) {
+      throw new HttpError(400, `invalid_${key}`);
+    }
+  }
+  if (body.media_id !== undefined && body.media_id !== null && (!Number.isInteger(body.media_id) || body.media_id < 1)) {
+    throw new HttpError(400, 'invalid_media_id');
+  }
+  for (const key of ['card_normal', 'card_say', 'card_avoid']) {
+    if (body[key] !== undefined && body[key] !== null && typeof body[key] !== 'string' && !Array.isArray(body[key])) {
+      throw new HttpError(400, `invalid_${key}`);
+    }
+    if (Array.isArray(body[key]) && body[key].some((item) => typeof item !== 'string')) throw new HttpError(400, `invalid_${key}`);
+  }
+  const assistantContent = body.assistantContent !== undefined ? validateAssistantContent(body.assistantContent) : null;
+  const fields = [], values = [];
+  const set = (column, value) => { fields.push(`${column} = ?`); values.push(value); };
+  const asList = (value) => JSON.stringify((Array.isArray(value) ? value : String(value).split('\n')).map((x) => x.trim()).filter(Boolean));
   if (body.name != null) set('name', newName);
-  if (body.rank != null) set('rank', Number(body.rank));
-  if (body.cases != null) set('cases', Number(body.cases));
-  if (body.pct != null) set('pct', Number(body.pct));
-  // فاضي معناها NULL: الفئة بترجع "من غير بطاقة" زي ما كانت، مش بطاقة بنص فاضي
-  if (body.card_normal !== undefined) {
-    const text = String(body.card_normal).trim();
-    set('card_normal', text ? String(body.card_normal) : null);
-  }
-  if (body.card_say !== undefined) {
-    const list = asList(body.card_say);
-    set('card_say', list === '[]' ? null : list);
-  }
-  if (body.card_avoid !== undefined) {
-    const list = asList(body.card_avoid);
-    set('card_avoid', list === '[]' ? null : list);
-  }
-  if (body.media_id !== undefined) set('media_id', body.media_id === null ? null : Number(body.media_id));
-  if (!fields.length && assistantContent === null) throw new HttpError(400, 'nothing_to_update');
-  if (fields.length) set('updated_at', new Date().toISOString());
+  for (const key of ['rank', 'cases', 'pct']) if (body[key] !== undefined) set(key, body[key]);
+  if (body.card_normal !== undefined) { const text = body.card_normal == null ? '' : String(body.card_normal).trim(); set('card_normal', text ? String(body.card_normal) : null); }
+  if (body.card_say !== undefined) { const list = asList(body.card_say ?? ''); set('card_say', list === '[]' ? null : list); }
+  if (body.card_avoid !== undefined) { const list = asList(body.card_avoid ?? ''); set('card_avoid', list === '[]' ? null : list); }
+  if (body.media_id !== undefined) set('media_id', body.media_id);
+  if (!fields.length && body.assistantContent === undefined) throw new HttpError(400, 'nothing_to_update');
 
-  if (fields.length) {
-    await env.DB.prepare(`UPDATE categories SET ${fields.join(', ')} WHERE id = ?`)
-      .bind(...values, id)
-      .run();
-  }
+  // Resolve legacy assistant content before any writes; D1 batch is transactional.
+  const writes = [];
   if (newName !== cat.name) {
-    // Keep the old key intact for compatibility, and add a copy under the new name only if absent.
     const previous = await findAssistantContent(env, cat.stage_id, cat.name);
     if (previous) {
       let migratedBody = previous.body;
       const parsed = safeParse(previous.body, null);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        migratedBody = JSON.stringify({ ...parsed, category: newName });
-      }
-      await env.DB.prepare(
-        'INSERT INTO assistant_content (key, stage_id, category, body, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO NOTHING'
-      ).bind(assistantKey(cat.stage_id, newName), cat.stage_id, newName, migratedBody, new Date().toISOString()).run();
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) migratedBody = JSON.stringify({ ...parsed, category: newName });
+      writes.push(env.DB.prepare('INSERT INTO assistant_content (key, stage_id, category, body, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
+        .bind(assistantKey(cat.stage_id, newName), cat.stage_id, newName, migratedBody, new Date().toISOString()));
     }
   }
-  if (assistantContent !== null) await saveAssistantContent(env, cat.stage_id, newName, assistantContent);
+  if (fields.length) {
+    set('updated_at', new Date().toISOString());
+    writes.push(env.DB.prepare(`UPDATE categories SET ${fields.join(', ')} WHERE id = ?`).bind(...values, id));
+  }
+  if (body.assistantContent !== undefined) {
+    writes.push(env.DB.prepare('INSERT INTO assistant_content (key, stage_id, category, body, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET stage_id = excluded.stage_id, category = excluded.category, body = excluded.body, updated_at = excluded.updated_at')
+      .bind(assistantKey(cat.stage_id, newName), cat.stage_id, newName, assistantContent, new Date().toISOString()));
+  }
+  if (writes.length > 1) await env.DB.batch(writes);
+  else if (writes.length === 1) await writes[0].run();
   if (body.name != null) await refreshStageCounts(env, cat.stage_id);
   return adminGetCategory(request, env, id);
 }

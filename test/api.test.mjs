@@ -98,6 +98,11 @@ function fakeEnv() {
       };
       return query;
     },
+    async batch(statements) {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
+    },
   };
   return { DB: db, DB_STAGE_0_2: stageDb, SESSION_SECRET: 'test-secret', APP_ORIGINS: 'https://admin.example.test' };
 }
@@ -175,6 +180,19 @@ test('admin category returns and preserves assistantContent on rename', async ()
   assert.deepEqual(renamed.data.category.assistantContent, { category: 'نوم الطفل', lessons: [{ title: 'original' }] });
   const old = await request('/api/assistant/content?stage=0-2&category=%D8%A7%D9%84%D9%86%D9%88%D9%85', {}, env);
   assert.equal(old.res.status, 200);
+});
+
+test('invalid assistantContent rejects the entire category patch before any write', async () => {
+  const env = fakeEnv();
+  const token = await adminToken();
+  const rejected = await request('/api/admin/categories/1', {
+    method: 'PATCH', token,
+    body: { rank: 9, assistantContent: null },
+  }, env);
+  assert.equal(rejected.res.status, 400);
+  const unchanged = await request('/api/admin/categories/1', { token }, env);
+  assert.equal(unchanged.data.category.rank, 1);
+  assert.deepEqual(unchanged.data.category.assistantContent, { category: 'النوم', lessons: [{ title: 'original' }] });
 });
 
 test('category assistant content is served separately without changing public category shape', async () => {
