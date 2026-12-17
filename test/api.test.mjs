@@ -19,7 +19,7 @@ async function adminToken() {
   return `${header}.${payload}.${signature}`;
 }
 
-function fakeEnv() {
+function fakeEnv(stageResults = []) {
   const site = new Map();
   const stageRows = new Map([['0-2', { id: '0-2', title: 'من الولادة إلى سنتين', sort: 1, cases: 5787, category_count: 1 }]]);
   const categoryRows = new Map([[1, { id: 1, stage_id: '0-2', name: 'النوم', rank: 1, cases: 5, pct: 50, card_normal: 'نص', card_say: '[]', card_avoid: '[]', media_id: null, updated_at: null }]]);
@@ -29,7 +29,7 @@ function fakeEnv() {
     prepare() {
       const query = {
         bind() { return query; },
-        async all() { return { results: [] }; },
+        async all() { return { results: stageResults }; },
         async first() { return { name: 'متخصص تجريبي', url: 'https://example.test', contact: null, specialties: 'التربية' }; },
       };
       return query;
@@ -226,7 +226,31 @@ test('stage chat returns bounded no-content response and specialist without call
   assert.equal(response.data.specialist.name, 'متخصص تجريبي');
 });
 
-test('SQL splitting preserves semicolons inside quoted JSON and migration ordering is numbered', () => {
+test('stage scenario generation requires a session and uses only stage-scoped evidence', async () => {
+  const unauthorized = await request('/api/chat/scenario', { method: 'POST', body: { stage: '0-2', category: 'النوم' } });
+  assert.equal(unauthorized.res.status, 401);
+  const token = await adminToken();
+  const noContent = await request('/api/chat/scenario', { method: 'POST', token, body: { stage: '0-2', category: 'النوم' } });
+  assert.equal(noContent.res.status, 200);
+  assert.equal(noContent.data.kind, 'no_content');
+  const crisis = await request('/api/chat/scenario', { method: 'POST', token, body: { stage: '0-2', category: 'النوم', question: 'أنا أفكر في الانتحار' } });
+  assert.equal(crisis.res.status, 200);
+  assert.equal(crisis.data.kind, 'crisis');
+});
+
+test('stage scenario generation validates model JSON and returns a bounded Arabic choice question', async () => {
+  const token = await adminToken();
+  const env = fakeEnv([{ title: 'مرجع النوم', url: 'https://source.example.test/sleep', excerpt: 'تنظيم مواعيد النوم يدعم الصحة.' }]);
+  env.AI = { async run() { return { response: JSON.stringify({ 'العنوان': 'موعد النوم', 'الموقف': 'يسهر الطفل بسبب الهاتف.', 'الاختيارات': ['أعاقبه', 'نتفق على روتين', 'أعطيه دواءً'], 'الإجابة': 1, 'الشرح': 'الروتين الهادئ مناسب.' }) }; } };
+  const response = await request('/api/chat/scenario', { method: 'POST', token, body: { stage: '0-2', category: 'النوم', question: 'مواعيد النوم' } }, env);
+  assert.equal(response.res.status, 200);
+  assert.equal(response.data.kind, 'scenario');
+  assert.equal(response.data.scenario.correct, 1);
+  assert.equal(response.data.scenario.options.length, 3);
+  assert.deepEqual(response.data.sources, [{ title: 'مرجع النوم', url: 'https://source.example.test/sleep' }]);
+});
+
+ test('SQL splitting preserves semicolons inside quoted JSON and migration ordering is numbered', () => {
   const statements = splitSqlStatements(`-- heading\nINSERT INTO x VALUES ('{"text":"a;b"}'); SELECT "x;y";`);
   assert.equal(statements.length, 2);
   assert.match(statements[0], /a;b/);
